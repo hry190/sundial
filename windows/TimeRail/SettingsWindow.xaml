@@ -166,6 +166,8 @@
                         </StackPanel>
                         <TextBlock Text="已移除的条目（隐藏，可恢复）" Foreground="#DCDEDF" Margin="0,22,0,6" />
                         <StackPanel x:Name="HiddenAppsPanel" />
+                        <TextBlock Text="已永久删除（不再自动计入，可恢复）" Foreground="#DCDEDF" Margin="0,22,0,6" />
+                        <StackPanel x:Name="IgnoredAppsPanel" />
                         <TextBlock Text="多电脑同步（导出 / 导入合并）" Foreground="#DCDEDF" Margin="0,22,0,6" />
                         <TextBlock Text="导出本机记录 → 把文件发到另一台电脑 → 在那边导入即可合并。同一应用的时长自动相加，重复导入不会重复计算；Steam 官方时长本来就是账号级、自动一致。"
                                    Foreground="#8B929A" FontSize="12" TextWrapping="Wrap" />

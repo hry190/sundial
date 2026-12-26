@@ -164,6 +164,18 @@ public partial class DashboardWindow : Window
             LoadStats();
         };
         manage.Items.Add(removeGame);
+
+        var permaDelete = new MenuItem { Header = "永久删除（不再计入）" };
+        permaDelete.Click += (_, _) =>
+        {
+            if (MessageBox.Show(this,
+                    $"永久删除“{row.Name}”？\n\n• 它的全部记录会被删除；\n• 之后自动计时不会再计入它（重装/更新后也不会）；\n• 只有以后用“＋ 添加游戏”主动加入它、或在 设置 → 数据 里恢复才会重新出现。",
+                    "永久删除", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            _store.PermanentlyDeleteApp(key, row.Name);
+            TrackerService.Active?.ReloadIgnored();
+            LoadStats();
+        };
+        manage.Items.Add(permaDelete);
         menu.Items.Add(manage);
 
         menu.Items.Add(new Separator());
@@ -289,6 +301,8 @@ public partial class DashboardWindow : Window
 
         var key = _store.FindKeyByExePath(exe) ?? AppKeys.FromExePath(exe);
         _store.AddManualApp(key, name.Trim(), exe);
+        _store.RestoreIgnoredForExe(exe, key); // 用户主动加入 → 解除“永久删除”的拉黑
+        TrackerService.Active?.ReloadIgnored();
         LoadStats();
         if (_all.FirstOrDefault(r => r.AppKey == key) is { } added)
             GameList.SelectedItem = added; // 若被搜索/分类过滤掉则不会选中，属正常

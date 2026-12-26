@@ -91,6 +91,12 @@ public sealed class SessionStore
                 key_enc TEXT NOT NULL,
                 label TEXT,
                 last_sync_utc TEXT);
+            CREATE TABLE IF NOT EXISTS ignored_apps(
+                kind TEXT NOT NULL,
+                value TEXT NOT NULL,
+                name TEXT NOT NULL DEFAULT '',
+                created_utc TEXT NOT NULL,
+                PRIMARY KEY(kind, value));
             """);
 
         // 轻量迁移：为旧库补充新增列（列名是代码内置常量，可安全拼接）
@@ -336,6 +342,78 @@ public sealed class SessionStore
             new() { ["$k"] = appKey, ["$n"] = name, ["$e"] = exePath, ["$u"] = DateTime.UtcNow.ToString("O") });
     }
 
+    // ---------- 永久删除（黑名单）：除非用户主动加入，否则不再自动计入 ----------
+
+    public List<IgnoredAppRow> GetIgnoredApps()
+    {
+        using var con = Open();
+        return con.Query(
+            "SELECT kind, value, name FROM ignored_apps ORDER BY created_utc DESC",
+            r => new IgnoredAppRow(r.GetString(0), r.GetString(1), r.GetString(2)));
+    }
+
+    public (HashSet<string> Procs, HashSet<string> Keys) GetIgnoredSets()
+    {
+        var procs = new HashSet<string>(StringComparer.Ordinal);
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        using var con = Open();
+        foreach (var (kind, value) in con.Query(
+                     "SELECT kind, value FROM ignored_apps",
+                     r => (r.GetString(0), r.GetString(1))))
+        {
+            if (kind == "proc") procs.Add(value);
+            else keys.Add(value);
+        }
+        return (procs, keys);
+    }
+
+    public void RemoveIgnored(string kind, string value)
+    {
+        using var con = Open();
+        con.Execute("DELETE FROM ignored_apps WHERE kind = $k AND value = $v",
+            new() { ["$k"] = kind, ["$v"] = value });
+    }
+
+    /// <summary>永久删除一个条目：删光它的记录并拉黑，之后不再自动计入（除非用户主动添加/恢复）。</summary>
+    public void PermanentlyDeleteApp(string appKey, string name)
+    {
+        using var con = Open();
+        con.Execute("DELETE FROM sessions WHERE app_key = $k", new() { ["$k"] = appKey });
+        con.Execute("DELETE FROM app_category WHERE app_key = $k", new() { ["$k"] = appKey });
+        con.Execute("DELETE FROM platform_snapshot WHERE app_key = $k", new() { ["$k"] = appKey });
+        con.Execute("DELETE FROM apps WHERE app_key = $k", new() { ["$k"] = appKey });
+
+        var now = DateTime.UtcNow.ToString("O");
+        if (appKey.StartsWith("proc:", StringComparison.Ordinal))
+        {
+            // proc 键按 exe 文件名拉黑：游戏更新换键/换路径后同样不会再被计入
+            var rest = appKey.Substring(5);
+            var nameEnd = rest.LastIndexOf(':');
+            var exeName = (nameEnd > 0 ? rest[..nameEnd] : rest).ToLowerInvariant();
+            if (exeName.Length > 0)
+                con.Execute(
+                    "INSERT OR IGNORE INTO ignored_apps(kind, value, name, created_utc) VALUES('proc', $v, $n, $u)",
+                    new() { ["$v"] = exeName, ["$n"] = name, ["$u"] = now });
+        }
+        else
+        {
+            // Steam 等平台键与其他键：按完整键拉黑（同步时也会跳过）
+            con.Execute(
+                "INSERT OR IGNORE INTO ignored_apps(kind, value, name, created_utc) VALUES('key', $v, $n, $u)",
+                new() { ["$v"] = appKey, ["$n"] = name, ["$u"] = now });
+        }
+    }
+
+    /// <summary>用户手动添加程序时解除对它的拉黑（主动加入优先于永久删除）。</summary>
+    public void RestoreIgnoredForExe(string exePath, string appKey)
+    {
+        using var con = Open();
+        con.Execute("DELETE FROM ignored_apps WHERE kind = 'proc' AND value = $v",
+            new() { ["$v"] = Path.GetFileName(exePath).ToLowerInvariant() });
+        con.Execute("DELETE FROM ignored_apps WHERE kind = 'key' AND value = $k",
+            new() { ["$k"] = appKey });
+    }
+
     // ---------- 多电脑同步（导出 / 导入合并） ----------
 
     /// <summary>本机设备 ID（首次调用时生成并保存）。</summary>
@@ -486,6 +564,11 @@ public sealed class SessionStore
         {
             if (IsPlaytestName(g.Name)) continue;
             var key = $"steam:{g.AppId}";
+            // 已被“永久删除”的 Steam 游戏不再自动加入（除非用户在设置里恢复）
+            var ignored = con.Query(
+                "SELECT COUNT(*) FROM ignored_apps WHERE kind = 'key' AND value = $k",
+                r => r.GetInt64(0), new() { ["$k"] = key });
+            if (ignored.Count > 0 && ignored[0] > 0) continue;
             var lastIso = g.LastPlayedUnix is long u && u > 0
                 ? DateTimeOffset.FromUnixTimeSeconds(u).UtcDateTime.ToString("O")
                 : (string?)null;
@@ -877,6 +960,9 @@ public sealed record SnapshotRow(double TotalMinutes, long RecentMinutes, DateTi
 
 /// <summary>已添加的 Steam 账户。</summary>
 public sealed record SteamAccountRow(string SteamId, string? Label, string KeyEnc, DateTime? LastSyncUtc);
+
+/// <summary>永久删除黑名单条目（kind=proc 按 exe 文件名；kind=key 按完整应用键）。</summary>
+public sealed record IgnoredAppRow(string Kind, string Value, string Name);
 
 /// <summary>导出/导入的数据包（多电脑同步）。</summary>
 public sealed record ExportSession(string Id, string AppKey, string? ExePath, string StartUtc, string EndUtc,

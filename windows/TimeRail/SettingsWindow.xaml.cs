@@ -52,6 +52,7 @@ public partial class SettingsWindow : Window
         SteamProxyBox.Text = _store.GetMeta("steam_proxy") ?? "";
         RefreshSteamAccounts();
         RefreshHiddenApps();
+        RefreshIgnoredApps();
 
         SyncUrlBox.Text = _store.GetMeta("sync_url") ?? "";
         SyncUserBox.Text = _store.GetMeta("sync_user") ?? "";
@@ -60,6 +61,54 @@ public partial class SettingsWindow : Window
             SyncStatusText2.Text = "已保存过同步配置：密码留空直接点“保存并立即同步”即可";
 
         _loading = false;
+    }
+
+    private void RefreshIgnoredApps()
+    {
+        IgnoredAppsPanel.Children.Clear();
+        var ignored = _store.GetIgnoredApps();
+        if (ignored.Count == 0)
+        {
+            IgnoredAppsPanel.Children.Add(new TextBlock
+            {
+                Text = "（无）",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x56, 0x70, 0x7F)),
+                FontSize = 12,
+            });
+            return;
+        }
+
+        foreach (var item in ignored)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+            var label = string.IsNullOrEmpty(item.Name) ? item.Value : item.Name;
+            if (item.Kind == "proc") label += "（按程序名）";
+            row.Children.Add(new TextBlock
+            {
+                Text = label,
+                Foreground = new SolidColorBrush(Color.FromRgb(0xDC, 0xDE, 0xDF)),
+                FontSize = 12,
+                Width = 300,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            var restore = new Button
+            {
+                Content = "恢复",
+                Style = (Style)FindResource("GhostBtn"),
+                Margin = new Thickness(8, 0, 0, 0),
+            };
+            var kind = item.Kind;
+            var value = item.Value;
+            restore.Click += (_, _) =>
+            {
+                _store.RemoveIgnored(kind, value);
+                TrackerService.Active?.ReloadIgnored();
+                RefreshIgnoredApps();
+            };
+            row.Children.Add(restore);
+            IgnoredAppsPanel.Children.Add(row);
+        }
     }
 
     private void RefreshHiddenApps()

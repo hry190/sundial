@@ -58,6 +58,10 @@ internal sealed class TrackerService : IDisposable
         "textinputhost.exe",         // 输入法体验宿主
         "applicationframehost.exe",  // UWP 窗口宿主
         "systemsettings.exe",        // Windows 设置
+        "credentialuibroker.exe",    // Windows 凭据对话框宿主
+        "openwith.exe",              // “打开方式”选择器
+        "vmware-tray.exe",           // VMware 托盘后台
+        "epicgameslauncher.exe",     // Epic 启动器本体（启动器不是游戏；其启动的游戏进程会单独计入）
     };
 
     private static bool IsSkipped(string? exePath)
@@ -86,11 +90,24 @@ internal sealed class TrackerService : IDisposable
     {
         _store = store;
         _deviceId = store.GetDeviceId();
+        ReloadIgnored();
         if (int.TryParse(store.GetMeta("idle_minutes"), out var minutes) && minutes is >= 1 and <= 60)
             IdleThreshold = TimeSpan.FromMinutes(minutes);
     }
 
     private readonly string _deviceId;
+
+    // “永久删除”黑名单：proc=小写 exe 文件名；key=完整应用键
+    private volatile HashSet<string> _ignoredProcs = new(StringComparer.Ordinal);
+    private volatile HashSet<string> _ignoredKeys = new(StringComparer.Ordinal);
+
+    /// <summary>重新加载黑名单（用户永久删除/恢复/手动添加后调用）。</summary>
+    public void ReloadIgnored()
+    {
+        var (procs, keys) = _store.GetIgnoredSets();
+        _ignoredProcs = procs;
+        _ignoredKeys = keys;
+    }
 
     public void Start()
     {
@@ -169,6 +186,8 @@ internal sealed class TrackerService : IDisposable
         var title = NativeMethods.GetForegroundWindowTitle();
         var appKey = exePath is null ? "title:" + title : KeyForExe(exePath);
         var isSelf = _selfKey is not null && appKey == _selfKey;
+        var isIgnored = _ignoredKeys.Contains(appKey) ||
+                        (exePath is not null && _ignoredProcs.Contains(Path.GetFileName(exePath).ToLowerInvariant()));
         var isIdle = idle >= IdleThreshold;
 
         // 休眠/挂起恢复：距上次心跳过久，说明中间系统没在运行，上个会话按上次心跳时间收尾
@@ -185,9 +204,9 @@ internal sealed class TrackerService : IDisposable
         {
             _current = _current.With(activeDelta: 1, title: title);
         }
-        else if (isSelf || IsSkipped(exePath) || (exePath is null && string.IsNullOrWhiteSpace(title)))
+        else if (isSelf || IsSkipped(exePath) || isIgnored || (exePath is null && string.IsNullOrWhiteSpace(title)))
         {
-            // 前台是自身/系统组件/完全无法识别的无标题窗口（系统覆盖层噪声）：
+            // 前台是自身/系统组件/永久删除黑名单/完全无法识别的无标题窗口：
             // 结束当前会话，且不为它们开新会话
             FinalizeCurrent(nowUtc);
         }
