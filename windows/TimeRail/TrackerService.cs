@@ -42,10 +42,21 @@ internal sealed class TrackerService : IDisposable
         ? AppKeys.FromExePath(p)
         : null;
 
-    // 系统外壳进程不计入（用户要求资源管理器不算；后续系统进程可继续加入）
+    // 系统组件不计入：资源管理器、截图工具、搜索/开始菜单/输入法宿主等
+    // （用户要求；后续发现新的系统进程可继续加入，匹配的是小写进程名）
     private static readonly HashSet<string> SkippedProcesses = new(StringComparer.Ordinal)
     {
         "explorer.exe",
+        "snippingtool.exe",          // 截图工具（旧版）
+        "screensketch.exe",          // Snip & Sketch / Win11 截图工具
+        "screencliphost.exe",        // 截图覆盖层
+        "searchapp.exe",             // 搜索
+        "searchhost.exe",            // 搜索（Win11）
+        "shellexperiencehost.exe",   // 开始菜单/操作中心宿主
+        "startmenuexperiencehost.exe",
+        "textinputhost.exe",         // 输入法体验宿主
+        "applicationframehost.exe",  // UWP 窗口宿主
+        "systemsettings.exe",        // Windows 设置
     };
 
     private static bool IsSkipped(string? exePath)
