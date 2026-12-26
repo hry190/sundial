@@ -53,6 +53,12 @@ public partial class SettingsWindow : Window
         RefreshSteamAccounts();
         RefreshHiddenApps();
 
+        SyncUrlBox.Text = _store.GetMeta("sync_url") ?? "";
+        SyncUserBox.Text = _store.GetMeta("sync_user") ?? "";
+        SyncAutoCheck.IsChecked = SyncService.IsEnabled(_store);
+        if (_store.GetMeta("sync_pass_enc") is not null)
+            SyncStatusText2.Text = "已保存过同步配置：密码留空直接点“保存并立即同步”即可";
+
         _loading = false;
     }
 
@@ -110,6 +116,7 @@ public partial class SettingsWindow : Window
         PageTiming.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
         PageData.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
         PageSteam.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
+        PageSync.Visibility = index == 4 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void AutoStart_Changed(object sender, RoutedEventArgs e)
@@ -311,6 +318,44 @@ public partial class SettingsWindow : Window
         {
             SyncStatusText.Text = "导入失败：" + ex.Message;
         }
+    }
+
+    // ---------- WebDAV 自动同步 ----------
+
+    private async void SyncNow_Click(object sender, RoutedEventArgs e)
+    {
+        var url = SyncUrlBox.Text.Trim();
+        var user = SyncUserBox.Text.Trim();
+        var pass = SyncPassBox.Text;
+        var phrase = SyncPhraseBox.Text;
+        var existing = SyncService.LoadConfig(_store);
+        if (pass.Length == 0 && existing is not null) pass = existing.Password;
+        if (phrase.Length == 0 && existing is not null) phrase = existing.Passphrase;
+
+        if (url.Length == 0 || user.Length == 0 || pass.Length == 0 || phrase.Length == 0)
+        {
+            SyncStatusText2.Text = "请完整填写 WebDAV 地址、账号、应用密码和同步密码";
+            return;
+        }
+
+        SyncService.SaveConfig(_store, new SyncService.SyncConfig(url, user, pass, phrase));
+        SyncNowButton.IsEnabled = false;
+        SyncStatusText2.Text = "正在同步…";
+        try
+        {
+            var result = await SyncService.SyncAsync(_store);
+            SyncStatusText2.Text = result.Message;
+        }
+        finally
+        {
+            SyncNowButton.IsEnabled = true;
+        }
+    }
+
+    private void SyncAuto_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading || SyncAutoCheck is null) return;
+        SyncService.SetEnabled(_store, SyncAutoCheck.IsChecked == true);
     }
 
     private static string ProtectKey(string key) =>

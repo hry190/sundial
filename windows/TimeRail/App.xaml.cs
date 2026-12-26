@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
@@ -17,6 +18,7 @@ public partial class App : Application
     private SessionStore? _store;
     private TaskbarIcon? _tray;
     private DashboardWindow? _dashboard;
+    private System.Windows.Threading.DispatcherTimer? _syncTimer;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -65,6 +67,15 @@ public partial class App : Application
         _store = new SessionStore(Path.Combine(dataDir, "timetrail.db"));
         _tracker = new TrackerService(_store);
         _tracker.Start();
+
+        // WebDAV 自动同步：启动时一次 + 每 30 分钟一次（静默）
+        if (SyncService.IsEnabled(_store) && SyncService.LoadConfig(_store) is not null)
+        {
+            _syncTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
+            _syncTimer.Tick += (_, _) => _ = Task.Run(() => SyncService.SyncAsync(_store));
+            _syncTimer.Start();
+            _ = Task.Run(() => SyncService.SyncAsync(_store));
+        }
 
         // 系统关机/注销时把当前会话落库
         SystemEvents.SessionEnding += (_, _) => _tracker.Dispose();

@@ -116,6 +116,7 @@
                     <ListBoxItem Content="计时" Style="{StaticResource NavItem}" />
                     <ListBoxItem Content="数据" Style="{StaticResource NavItem}" />
                     <ListBoxItem Content="Steam" Style="{StaticResource NavItem}" />
+                    <ListBoxItem Content="同步" Style="{StaticResource NavItem}" />
                 </ListBox>
             </DockPanel>
 
@@ -201,6 +202,32 @@
                         </StackPanel>
                         <TextBlock Text="获取方式：每个账户各自在 steamcommunity.com/dev/apikey 免费申请 Key（域名随意填）；SteamID64 可在 steamid.io 查询。"
                                    Foreground="#56707F" FontSize="11" Margin="0,14,0,0" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <!-- 同步 -->
+                    <StackPanel x:Name="PageSync" Visibility="Collapsed">
+                        <TextBlock Text="WebDAV 自动同步" Foreground="#1A9FFF" FontWeight="SemiBold" FontSize="15"
+                                   Margin="0,0,0,14" />
+                        <TextBlock Text="两台（或多台）电脑填写同一个 WebDAV 目录和相同的“同步密码”，各自点“立即同步”（或开着自动同步）即可联网合并记录。"
+                                   Foreground="#8B929A" FontSize="12" TextWrapping="Wrap" />
+                        <TextBlock Text="数据经 gzip + AES-GCM 端到端加密后上传，服务商看不到内容。推荐坚果云免费版：地址 https://dav.jianguoyun.com/dav，密码用“账户安全 → 添加应用密码”生成的专用密码。"
+                                   Foreground="#8B929A" FontSize="12" Margin="0,4,0,12" TextWrapping="Wrap" />
+                        <TextBlock Text="WebDAV 地址" Foreground="#DCDEDF" Margin="0,0,0,4" />
+                        <TextBox x:Name="SyncUrlBox" Style="{StaticResource DarkBox}" Width="420" HorizontalAlignment="Left" />
+                        <TextBlock Text="账号" Foreground="#DCDEDF" Margin="0,10,0,4" />
+                        <TextBox x:Name="SyncUserBox" Style="{StaticResource DarkBox}" Width="260" HorizontalAlignment="Left" />
+                        <TextBlock Text="应用密码（留空=沿用已保存的）" Foreground="#DCDEDF" Margin="0,10,0,4" />
+                        <TextBox x:Name="SyncPassBox" Style="{StaticResource DarkBox}" Width="260" HorizontalAlignment="Left" />
+                        <TextBlock Text="同步密码（每台电脑必须完全一致；留空=沿用已保存的）" Foreground="#DCDEDF" Margin="0,10,0,4" />
+                        <TextBox x:Name="SyncPhraseBox" Style="{StaticResource DarkBox}" Width="260" HorizontalAlignment="Left" />
+                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                            <Button x:Name="SyncNowButton" Content="保存并立即同步" Style="{StaticResource GreenBtn}"
+                                    Width="140" Click="SyncNow_Click" />
+                            <CheckBox x:Name="SyncAutoCheck" Content="启动时自动同步 + 每 30 分钟"
+                                      Foreground="#DCDEDF" VerticalAlignment="Center" Margin="16,0,0,0"
+                                      Checked="SyncAuto_Changed" Unchecked="SyncAuto_Changed" />
+                        </StackPanel>
+                        <TextBlock x:Name="SyncStatusText2" Foreground="#8B929A" Margin="0,10,0,0" TextWrapping="Wrap" />
                     </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
