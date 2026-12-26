@@ -60,8 +60,6 @@ public partial class GameDetailPanel : UserControl
         var info = _store.GetAppInfo(_appKey);
         var name = info?.Name ?? _appKey;
         NameText.Text = name;
-        NameBox.Text = name;
-        AliasBox.Text = info?.Alias ?? "";
         _isFavorite = info?.IsFavorite ?? false;
         FavStar.IsChecked = _isFavorite;
         _exePath = info?.ExePath;
@@ -105,65 +103,6 @@ public partial class GameDetailPanel : UserControl
         MetaText.Text = $"上次游玩：{lastText}　·　总时长：{SessionStore.FormatDuration(total)}";
 
         DailyGrid.ItemsSource = _store.GetDailyPlay(_appKey, 60);
-        LoadCategoryChips();
-        HintText.Text = "";
-    }
-
-    /// <summary>分类多选归属：每个分类一枚可勾选标签（选中=蓝底，Steam 收藏夹风格）。</summary>
-    private void LoadCategoryChips()
-    {
-        PanelCategoryChips.Children.Clear();
-        var categories = _store.GetCategories();
-        if (categories.Count == 0)
-        {
-            PanelCategoryChips.Children.Add(new TextBlock
-            {
-                Text = "尚无分类——点击左侧“＋ 新建分类”创建",
-                Foreground = new SolidColorBrush(Color.FromRgb(0x8B, 0x92, 0x9A)),
-                FontSize = 12,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 4, 0, 0),
-            });
-            return;
-        }
-
-        var memberIds = new HashSet<long>(_store.GetAppCategoryIds(_appKey));
-        foreach (var c in categories)
-        {
-            var chip = new ToggleButton
-            {
-                Content = c.Name,
-                Tag = c.Id,
-                IsChecked = memberIds.Contains(c.Id),
-                Margin = new Thickness(0, 0, 8, 8),
-                Style = (Style)FindResource("CatToggle"),
-            };
-            PanelCategoryChips.Children.Add(chip);
-        }
-    }
-
-    private void Save_Click(object sender, RoutedEventArgs e)
-    {
-        if (_store is null || _appKey is null) return;
-        var name = NameBox.Text.Trim();
-        if (name.Length == 0)
-        {
-            HintText.Text = "名称不能为空";
-            return;
-        }
-
-        _store.RenameApp(_appKey, name);
-        var alias = AliasBox.Text.Trim();
-        _store.SetAlias(_appKey, alias.Length == 0 ? null : alias);
-        var checkedIds = PanelCategoryChips.Children.OfType<ToggleButton>()
-            .Where(b => b.IsChecked == true && b.Tag is long)
-            .Select(b => (long)b.Tag)
-            .ToList();
-        _store.SetAppCategories(_appKey, checkedIds);
-
-        HintText.Text = "已保存";
-        Load();
-        _onChanged?.Invoke();
     }
 
     // ---------- 收藏与管理菜单（学 Steam 游戏页） ----------
@@ -192,6 +131,17 @@ public partial class GameDetailPanel : UserControl
 
         var menu = new ContextMenu();
 
+        var edit = new MenuItem { Header = "编辑信息" };
+        edit.Click += (_, _) =>
+        {
+            if (EditInfoDialog.Show(Window.GetWindow(this)!, _store, _appKey))
+            {
+                Load();
+                _onChanged?.Invoke();
+            }
+        };
+        menu.Items.Add(edit);
+
         var cover = new MenuItem { Header = "更换封面图片" };
         cover.Click += (_, _) => PickCover();
         menu.Items.Add(cover);
@@ -205,7 +155,6 @@ public partial class GameDetailPanel : UserControl
                 try { File.Delete(path); } catch { /* 尽力而为 */ }
             }
             _store.SetCover(_appKey, null);
-            HintText.Text = "已恢复默认封面";
             Load();
             _onChanged?.Invoke();
         };
@@ -254,13 +203,12 @@ public partial class GameDetailPanel : UserControl
             File.Copy(dlg.FileName, dest, overwrite: true);
             _store.SetCover(_appKey, dest);
 
-            HintText.Text = "封面已更新";
             Load();
             _onChanged?.Invoke();
         }
-        catch (Exception ex)
+        catch
         {
-            HintText.Text = "封面更新失败：" + ex.Message;
+            // 封面更新失败（文件被占用等）：静默忽略
         }
     }
 }
