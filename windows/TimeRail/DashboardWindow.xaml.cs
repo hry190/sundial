@@ -169,9 +169,7 @@ public partial class DashboardWindow : Window
         }
         if (query.Length > 0)
         {
-            rows = rows.Where(r =>
-                r.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                (r.Alias?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false));
+            rows = rows.Where(r => r.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
         }
 
         var view = rows.ToList();

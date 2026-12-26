@@ -174,9 +174,11 @@ public sealed class SessionStore
                    MAX(s.end_utc) AS last_utc,
                    s.app_key AS app_key,
                    a.cover_path AS cover,
-                   a.alias AS alias,
                    a.is_favorite AS fav,
-                   a.exe_path AS exe
+                   COALESCE(a.exe_path,
+                       (SELECT s2.exe_path FROM sessions s2
+                        WHERE s2.app_key = s.app_key AND s2.exe_path IS NOT NULL
+                        ORDER BY s2.start_utc DESC LIMIT 1)) AS exe
             FROM sessions s LEFT JOIN apps a ON a.app_key = s.app_key
             """);
         var args = new Dictionary<string, object?>();
@@ -193,16 +195,15 @@ public sealed class SessionStore
             var total = r.GetDouble(1);
             var last = DateTime.TryParse(r.GetString(2), out var t) ? t.ToLocalTime() : DateTime.MinValue;
             var cover = r.IsDBNull(4) ? null : r.GetString(4);
-            var exe = r.IsDBNull(7) ? null : r.GetString(7);
+            var exe = r.IsDBNull(6) ? null : r.GetString(6);
             var thumb = LoadCover(cover) ?? LoadFileIcon(exe);
             return new StatRow(
                 r.GetString(3),
                 r.GetString(0),
-                r.IsDBNull(5) ? null : r.GetString(5),
                 FormatDuration(total),
                 last == DateTime.MinValue ? "-" : last.ToString("MM-dd HH:mm"),
                 thumb,
-                r.GetInt64(6) != 0);
+                r.GetInt64(5) != 0);
         }, args);
     }
 
@@ -375,15 +376,14 @@ public sealed class SessionStore
     {
         using var con = Open();
         var rows = con.Query(
-            "SELECT name, alias, is_game, cover_path, exe_path, is_favorite FROM apps WHERE app_key = $k",
+            "SELECT name, is_game, cover_path, exe_path, is_favorite FROM apps WHERE app_key = $k",
             r => new AppInfo(
                 appKey,
                 r.GetString(0),
-                r.IsDBNull(1) ? null : r.GetString(1),
-                r.GetInt64(2) != 0,
+                r.GetInt64(1) != 0,
+                r.IsDBNull(2) ? null : r.GetString(2),
                 r.IsDBNull(3) ? null : r.GetString(3),
-                r.IsDBNull(4) ? null : r.GetString(4),
-                r.GetInt64(5) != 0),
+                r.GetInt64(4) != 0),
             new() { ["$k"] = appKey });
         return rows.Count > 0 ? rows[0] : null;
     }
@@ -438,7 +438,7 @@ public sealed class SessionStore
             .OrderByDescending(kv => kv.Key)
             .Take(maxDays)
             .Select(kv => new DailyPlayRow(
-                kv.Key.ToString("yyyy-MM-dd dddd"),
+                kv.Key.ToString("yyyy-MM-dd"),
                 FormatDuration(kv.Value)))
             .ToList();
     }
@@ -449,14 +449,6 @@ public sealed class SessionStore
         con.Execute(
             "UPDATE apps SET name = $n, source = 'manual', updated_utc = $u WHERE app_key = $k",
             new() { ["$n"] = name, ["$u"] = DateTime.UtcNow.ToString("O"), ["$k"] = appKey });
-    }
-
-    public void SetAlias(string appKey, string? alias)
-    {
-        using var con = Open();
-        con.Execute(
-            "UPDATE apps SET alias = $a, updated_utc = $u WHERE app_key = $k",
-            new() { ["$a"] = (object?)alias ?? DBNull.Value, ["$u"] = DateTime.UtcNow.ToString("O"), ["$k"] = appKey });
     }
 
     public void SetIsGame(string appKey, bool isGame)
@@ -480,7 +472,6 @@ public sealed class SessionStore
 public sealed record StatRow(
     string AppKey,
     string Name,
-    string? Alias,
     string DurationText,
     string LastUsedText,
     ImageSource? ThumbImage,
@@ -490,7 +481,7 @@ public sealed record StatRow(
 public sealed record CategoryRow(long Id, string Name, long Count);
 
 /// <summary>应用元信息（详情页）。</summary>
-public sealed record AppInfo(string AppKey, string Name, string? Alias, bool IsGame, string? CoverPath,
+public sealed record AppInfo(string AppKey, string Name, bool IsGame, string? CoverPath,
     string? ExePath, bool IsFavorite);
 
 /// <summary>单个会话（详情页统计用）。</summary>

@@ -131,7 +131,19 @@ public partial class GameDetailPanel : UserControl
 
         var menu = new ContextMenu();
 
-        var edit = new MenuItem { Header = "编辑信息" };
+        var rename = new MenuItem { Header = "重命名" };
+        rename.Click += (_, _) =>
+        {
+            var current = _store.GetAppInfo(_appKey)?.Name ?? _appKey;
+            var name = InputDialog.Show(Window.GetWindow(this)!, "重命名", "新的名称：", current);
+            if (string.IsNullOrWhiteSpace(name) || name == current) return;
+            _store.RenameApp(_appKey, name);
+            Load();
+            _onChanged?.Invoke();
+        };
+        menu.Items.Add(rename);
+
+        var edit = new MenuItem { Header = "编辑分类" };
         edit.Click += (_, _) =>
         {
             if (EditInfoDialog.Show(Window.GetWindow(this)!, _store, _appKey))
