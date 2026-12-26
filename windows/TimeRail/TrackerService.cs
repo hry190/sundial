@@ -76,14 +76,121 @@ internal sealed class TrackerService : IDisposable
     // 只要 exe 路径未变就沿用库里已有的键，避免同一游戏裂成多条
     private readonly Dictionary<string, string> _anchorCache = new();
 
-    private string KeyForExe(string path)
+    private string KeyForExe(string path, uint foregroundPid)
     {
         var procName = Path.GetFileName(path).ToLowerInvariant();
         if (ProcessMerge.Map.TryGetValue(procName, out var merged)) return merged.Key;
+        if (_autoMerges.TryGetValue(procName, out var learned)) return learned.Key;
         if (_anchorCache.TryGetValue(path, out var cached)) return cached;
         var key = _store.FindKeyByExePath(path) ?? AppKeys.FromExePath(path);
+
+        // 自动学习子程序归属：同目录的宿主进程/同目录已有应用 → 归并到宿主应用
+        if (TryLearnParentMerge(procName, path, key, foregroundPid, out var targetKey))
+            key = targetKey;
+
         _anchorCache[path] = key;
         return key;
+    }
+
+    /// <summary>
+    /// 自动识别“子程序”并归并计时：
+    /// 1) 沿父进程链向上找（最多 4 层），若某祖先 exe 与当前 exe 在同一目录且不是系统组件 → 视为宿主；
+    /// 2) 兜底：当前 exe 所在目录已有被记录的应用 → 归并到它；
+    /// 保护：共享目录（桌面/下载/文档/根目录等）不参与；已有独立计时历史的程序不自动归并。
+    /// </summary>
+    private bool TryLearnParentMerge(string procName, string exePath, string ownKey, uint pid, out string targetKey)
+    {
+        targetKey = ownKey;
+        try
+        {
+            if (_store.HasSessions(ownKey) || _store.FindKeyByExePath(exePath) is not null) return false;
+            var dir = Path.GetDirectoryName(exePath);
+            if (string.IsNullOrEmpty(dir) || IsSharedDirectory(dir)) return false;
+
+            // 1) 父进程链：同目录的祖先视为宿主
+            string? hostExe = null;
+            var cur = pid;
+            for (var depth = 0; depth < 4 && cur != 0; depth++)
+            {
+                var ppid = NativeMethods.GetParentProcessId(cur);
+                if (ppid == 0 || ppid == cur) break;
+                var parentPath = NativeMethods.GetProcessImagePathById(ppid);
+                if (parentPath is not null &&
+                    string.Equals(Path.GetDirectoryName(parentPath), dir, StringComparison.OrdinalIgnoreCase) &&
+                    !IsSkipped(parentPath))
+                {
+                    hostExe = parentPath;
+                    break;
+                }
+                cur = ppid;
+            }
+
+            // 2) 兜底：同目录已有应用
+            hostExe ??= _store.FindExeByDirectory(dir, excludeKey: ownKey);
+            if (hostExe is null) return false;
+
+            var hostName = Path.GetFileName(hostExe).ToLowerInvariant();
+            string hostKey;
+            string hostDisplay;
+            if (ProcessMerge.Map.TryGetValue(hostName, out var pm))
+            {
+                hostKey = pm.Key;
+                hostDisplay = pm.Name;
+            }
+            else
+            {
+                hostKey = _store.FindKeyByExePath(hostExe) ?? AppKeys.FromExePath(hostExe);
+                hostDisplay = Path.GetFileNameWithoutExtension(hostExe);
+            }
+            if (hostKey == ownKey) return false;
+
+            _store.AddAutoMerge(procName, hostKey, hostDisplay);
+            ReloadAutoMerges();
+            targetKey = hostKey;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>共享目录（桌面/下载/文档/用户目录/根目录/系统目录等）不参与同目录自动归并。</summary>
+    private static bool IsSharedDirectory(string dir)
+    {
+        try
+        {
+            var d = Path.GetFullPath(dir).TrimEnd('\\');
+            var root = Path.GetPathRoot(d)?.TrimEnd('\\');
+            if (string.Equals(d, root, StringComparison.OrdinalIgnoreCase)) return true;
+            var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var specials = new[]
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                profile,
+                Path.Combine(profile, "Downloads"),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                Path.GetTempPath(),
+            };
+            foreach (var s in specials)
+            {
+                if (!string.IsNullOrEmpty(s) &&
+                    string.Equals(d, s.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+        catch
+        {
+            return true;
+        }
     }
 
     public TrackerService(SessionStore store)
@@ -91,6 +198,7 @@ internal sealed class TrackerService : IDisposable
         _store = store;
         _deviceId = store.GetDeviceId();
         ReloadIgnored();
+        ReloadAutoMerges();
         if (int.TryParse(store.GetMeta("idle_minutes"), out var minutes) && minutes is >= 1 and <= 60)
             IdleThreshold = TimeSpan.FromMinutes(minutes);
     }
@@ -107,6 +215,16 @@ internal sealed class TrackerService : IDisposable
         var (procs, keys) = _store.GetIgnoredSets();
         _ignoredProcs = procs;
         _ignoredKeys = keys;
+    }
+
+    // 自动学习到的子程序归并：小写进程名 → (宿主应用键, 显示名)
+    private volatile Dictionary<string, (string Key, string Name)> _autoMerges =
+        new(StringComparer.Ordinal);
+
+    /// <summary>重新加载自动归并规则（设置里取消归并后调用）。</summary>
+    public void ReloadAutoMerges()
+    {
+        _autoMerges = _store.GetAutoMerges();
     }
 
     public void Start()
@@ -182,9 +300,10 @@ internal sealed class TrackerService : IDisposable
         var gap = _lastTickUtc == DateTime.MinValue ? TimeSpan.Zero : nowUtc - _lastTickUtc;
 
         var idle = NativeMethods.GetIdleTime();
-        var exePath = NativeMethods.GetForegroundWindowImagePath();
+        var fgPid = NativeMethods.GetForegroundWindowProcessId();
+        var exePath = fgPid == 0 ? null : NativeMethods.GetProcessImagePathById(fgPid);
         var title = NativeMethods.GetForegroundWindowTitle();
-        var appKey = exePath is null ? "title:" + title : KeyForExe(exePath);
+        var appKey = exePath is null ? "title:" + title : KeyForExe(exePath, fgPid);
         var isSelf = _selfKey is not null && appKey == _selfKey;
         var isIgnored = _ignoredKeys.Contains(appKey) ||
                         (exePath is not null && _ignoredProcs.Contains(Path.GetFileName(exePath).ToLowerInvariant()));
@@ -246,12 +365,13 @@ internal sealed class TrackerService : IDisposable
         _current = null;
     }
 
-    private static string DisplayName(string appKey, string? exePath, string title)
+    private string DisplayName(string appKey, string? exePath, string title)
     {
         if (exePath is not null)
         {
             var procName = Path.GetFileName(exePath).ToLowerInvariant();
             if (ProcessMerge.Map.TryGetValue(procName, out var merged)) return merged.Name;
+            if (_autoMerges.TryGetValue(procName, out var learned)) return learned.Name;
             return Path.GetFileNameWithoutExtension(exePath);
         }
         return string.IsNullOrWhiteSpace(title) ? "未知程序" : title;

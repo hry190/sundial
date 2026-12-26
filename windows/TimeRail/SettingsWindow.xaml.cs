@@ -53,6 +53,7 @@ public partial class SettingsWindow : Window
         RefreshSteamAccounts();
         RefreshHiddenApps();
         RefreshIgnoredApps();
+        RefreshAutoMerges();
 
         SyncUrlBox.Text = _store.GetMeta("sync_url") ?? "";
         SyncUserBox.Text = _store.GetMeta("sync_user") ?? "";
@@ -61,6 +62,51 @@ public partial class SettingsWindow : Window
             SyncStatusText2.Text = "已保存过同步配置：密码留空直接点“保存并立即同步”即可";
 
         _loading = false;
+    }
+
+    private void RefreshAutoMerges()
+    {
+        AutoMergesPanel.Children.Clear();
+        var merges = _store.GetAutoMerges();
+        if (merges.Count == 0)
+        {
+            AutoMergesPanel.Children.Add(new TextBlock
+            {
+                Text = "（无——发现同目录的子程序时会自动学习并显示在这里）",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x56, 0x70, 0x7F)),
+                FontSize = 12,
+            });
+            return;
+        }
+
+        foreach (var (procName, target) in merges.OrderBy(kv => kv.Key))
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+            row.Children.Add(new TextBlock
+            {
+                Text = $"{procName}  →  {target.Name}",
+                Foreground = new SolidColorBrush(Color.FromRgb(0xDC, 0xDE, 0xDF)),
+                FontSize = 12,
+                Width = 340,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            var undo = new Button
+            {
+                Content = "取消归并",
+                Style = (Style)FindResource("GhostBtn"),
+                Margin = new Thickness(8, 0, 0, 0),
+            };
+            var p = procName;
+            undo.Click += (_, _) =>
+            {
+                _store.RemoveAutoMerge(p);
+                TrackerService.Active?.ReloadAutoMerges();
+                RefreshAutoMerges();
+            };
+            row.Children.Add(undo);
+            AutoMergesPanel.Children.Add(row);
+        }
     }
 
     private void RefreshIgnoredApps()

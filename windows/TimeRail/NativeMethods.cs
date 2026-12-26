@@ -87,18 +87,24 @@ internal static partial class NativeMethods
         }
     }
 
-    /// <summary>前台窗口所属进程的 exe 完整路径；系统进程或提权进程会拿不到（返回 null）。</summary>
-    public static string? GetForegroundWindowImagePath()
+    /// <summary>前台窗口所属进程的 PID（无窗口返回 0）。</summary>
+    public static uint GetForegroundWindowProcessId()
     {
         var hwnd = GetForegroundWindow();
-        if (hwnd == IntPtr.Zero) return null;
-
+        if (hwnd == IntPtr.Zero) return 0;
         GetWindowThreadProcessId(hwnd, out uint pid);
-        if (pid == 0) return null;
+        return pid;
+    }
 
+    /// <summary>前台窗口所属进程的 exe 完整路径；系统进程或提权进程会拿不到（返回 null）。</summary>
+    public static string? GetForegroundWindowImagePath() => GetProcessImagePathById(GetForegroundWindowProcessId());
+
+    /// <summary>按 PID 取进程 exe 完整路径；拿不到返回 null。</summary>
+    public static string? GetProcessImagePathById(uint pid)
+    {
+        if (pid == 0) return null;
         var process = OpenProcess(ProcessQueryLimitedInformation, false, pid);
         if (process == IntPtr.Zero) return null;
-
         try
         {
             var sb = new StringBuilder(1024);
@@ -108,6 +114,56 @@ internal static partial class NativeMethods
         finally
         {
             CloseHandle(process);
+        }
+    }
+
+    // ---- 进程父子关系（Toolhelp 快照） ----
+    private const uint Th32csSnapProcess = 0x00000002;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct PROCESSENTRY32W
+    {
+        public uint dwSize;
+        public uint cntUsage;
+        public uint th32ProcessID;
+        public IntPtr th32DefaultHeapID;
+        public uint th32ModuleID;
+        public uint cntThreads;
+        public uint th32ParentProcessID;
+        public int pcPriClassBase;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string szExeFile;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool Process32FirstW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool Process32NextW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+
+    /// <summary>取指定进程的父进程 PID（失败返回 0）。</summary>
+    public static uint GetParentProcessId(uint pid)
+    {
+        if (pid == 0) return 0;
+        var snapshot = CreateToolhelp32Snapshot(Th32csSnapProcess, 0);
+        if (snapshot == IntPtr.Zero || snapshot == new IntPtr(-1)) return 0;
+        try
+        {
+            var entry = new PROCESSENTRY32W { dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32W>() };
+            if (!Process32FirstW(snapshot, ref entry)) return 0;
+            do
+            {
+                if (entry.th32ProcessID == pid) return entry.th32ParentProcessID;
+            } while (Process32NextW(snapshot, ref entry));
+            return 0;
+        }
+        finally
+        {
+            CloseHandle(snapshot);
         }
     }
 

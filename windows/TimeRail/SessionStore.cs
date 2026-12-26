@@ -97,6 +97,11 @@ public sealed class SessionStore
                 name TEXT NOT NULL DEFAULT '',
                 created_utc TEXT NOT NULL,
                 PRIMARY KEY(kind, value));
+            CREATE TABLE IF NOT EXISTS auto_merges(
+                proc_name TEXT PRIMARY KEY,
+                target_key TEXT NOT NULL,
+                target_name TEXT NOT NULL,
+                created_utc TEXT NOT NULL);
             """);
 
         // 轻量迁移：为旧库补充新增列（列名是代码内置常量，可安全拼接）
@@ -412,6 +417,65 @@ public sealed class SessionStore
             new() { ["$v"] = Path.GetFileName(exePath).ToLowerInvariant() });
         con.Execute("DELETE FROM ignored_apps WHERE kind = 'key' AND value = $k",
             new() { ["$k"] = appKey });
+    }
+
+    // ---------- 自动归并的子程序（同目录宿主/同目录应用 → 归到宿主名下） ----------
+
+    public Dictionary<string, (string Key, string Name)> GetAutoMerges()
+    {
+        var result = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
+        using var con = Open();
+        foreach (var (p, k, n) in con.Query(
+                     "SELECT proc_name, target_key, target_name FROM auto_merges",
+                     r => (r.GetString(0), r.GetString(1), r.GetString(2))))
+            result[p] = (k, n);
+        return result;
+    }
+
+    public void AddAutoMerge(string procName, string targetKey, string targetName)
+    {
+        using var con = Open();
+        con.Execute(
+            "INSERT OR REPLACE INTO auto_merges(proc_name, target_key, target_name, created_utc) VALUES($p, $k, $n, $u)",
+            new() { ["$p"] = procName, ["$k"] = targetKey, ["$n"] = targetName, ["$u"] = DateTime.UtcNow.ToString("O") });
+    }
+
+    public void RemoveAutoMerge(string procName)
+    {
+        using var con = Open();
+        con.Execute("DELETE FROM auto_merges WHERE proc_name = $p", new() { ["$p"] = procName });
+    }
+
+    public bool HasSessions(string appKey)
+    {
+        using var con = Open();
+        var rows = con.Query("SELECT COUNT(*) FROM sessions WHERE app_key = $k",
+            r => r.GetInt64(0), new() { ["$k"] = appKey });
+        return rows.Count > 0 && rows[0] > 0;
+    }
+
+    /// <summary>在指定目录里找已被记录的已有应用（用于同目录兜底归并）；找不到返回 null。</summary>
+    public string? FindExeByDirectory(string directory, string excludeKey)
+    {
+        using var con = Open();
+        var candidates = con.Query(
+            "SELECT exe_path FROM apps WHERE exe_path IS NOT NULL AND exe_path <> '' " +
+            "UNION SELECT exe_path FROM sessions WHERE exe_path IS NOT NULL AND exe_path <> ''",
+            r => r.GetString(0));
+        foreach (var p in candidates)
+        {
+            try
+            {
+                if (!string.Equals(Path.GetDirectoryName(p), directory, StringComparison.OrdinalIgnoreCase)) continue;
+                var key = FindKeyByExePath(p);
+                if (key is not null && key != excludeKey) return p;
+            }
+            catch
+            {
+                // 忽略个别损坏路径
+            }
+        }
+        return null;
     }
 
     // ---------- 多电脑同步（导出 / 导入合并） ----------
@@ -963,6 +1027,9 @@ public sealed record SteamAccountRow(string SteamId, string? Label, string KeyEn
 
 /// <summary>永久删除黑名单条目（kind=proc 按 exe 文件名；kind=key 按完整应用键）。</summary>
 public sealed record IgnoredAppRow(string Kind, string Value, string Name);
+
+/// <summary>自动归并的子程序规则（procName 的时间计入 TargetName 名下）。</summary>
+public sealed record AutoMergeRow(string ProcName, string TargetKey, string TargetName);
 
 /// <summary>导出/导入的数据包（多电脑同步）。</summary>
 public sealed record ExportSession(string Id, string AppKey, string? ExePath, string StartUtc, string EndUtc,
