@@ -264,6 +264,55 @@ public partial class SettingsWindow : Window
         RefreshSteamAccounts();
     }
 
+    // ---------- 多电脑同步：导出 / 导入 ----------
+
+    private void Export_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出记录",
+            Filter = "时轨记录文件|*.timerail.json|JSON|*.json",
+            FileName = $"TimeRail_{Environment.MachineName}_{DateTime.Now:yyyyMMdd_HHmm}.timerail.json",
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            var bundle = _store.ExportBundle(DateTime.UtcNow);
+            var json = System.Text.Json.JsonSerializer.Serialize(bundle);
+            File.WriteAllText(dlg.FileName, json);
+            SyncStatusText.Text = $"已导出 {bundle.Sessions.Count} 条会话 → {Path.GetFileName(dlg.FileName)}";
+        }
+        catch (Exception ex)
+        {
+            SyncStatusText.Text = "导出失败：" + ex.Message;
+        }
+    }
+
+    private void Import_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "导入记录",
+            Filter = "时轨记录文件|*.json",
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            var bundle = System.Text.Json.JsonSerializer.Deserialize<ExportBundle>(File.ReadAllText(dlg.FileName));
+            if (bundle is null || bundle.Magic != "TimeRailExport")
+            {
+                SyncStatusText.Text = "不是有效的时轨记录文件";
+                return;
+            }
+            var (added, total) = _store.ImportBundle(bundle, DateTime.UtcNow);
+            SyncStatusText.Text = $"导入完成：新增 {added} 条会话（文件共 {total} 条，其余为重复已跳过），来自设备 {bundle.DeviceName}";
+        }
+        catch (Exception ex)
+        {
+            SyncStatusText.Text = "导入失败：" + ex.Message;
+        }
+    }
+
     private static string ProtectKey(string key) =>
         Convert.ToBase64String(ProtectedData.Protect(
             Encoding.UTF8.GetBytes(key), null, DataProtectionScope.CurrentUser));

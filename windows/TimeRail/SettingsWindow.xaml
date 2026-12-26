@@ -165,6 +165,14 @@
                         </StackPanel>
                         <TextBlock Text="已移除的条目（隐藏，可恢复）" Foreground="#DCDEDF" Margin="0,22,0,6" />
                         <StackPanel x:Name="HiddenAppsPanel" />
+                        <TextBlock Text="多电脑同步（导出 / 导入合并）" Foreground="#DCDEDF" Margin="0,22,0,6" />
+                        <TextBlock Text="导出本机记录 → 把文件发到另一台电脑 → 在那边导入即可合并。同一应用的时长自动相加，重复导入不会重复计算；Steam 官方时长本来就是账号级、自动一致。"
+                                   Foreground="#8B929A" FontSize="12" TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button Content="导出记录…" Style="{StaticResource GhostBtn}" Click="Export_Click" />
+                            <Button Content="导入记录…" Style="{StaticResource GhostBtn}" Margin="10,0,0,0" Click="Import_Click" />
+                        </StackPanel>
+                        <TextBlock x:Name="SyncStatusText" Foreground="#8B929A" Margin="0,8,0,0" TextWrapping="Wrap" />
                     </StackPanel>
                     <!-- Steam -->
                     <StackPanel x:Name="PageSteam" Visibility="Collapsed">

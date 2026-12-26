@@ -11,7 +11,8 @@ public sealed record ActiveSession(
     string Title,
     DateTime StartUtc,
     double ActiveSeconds,
-    double IdleSeconds);
+    double IdleSeconds,
+    string SourceDevice);
 
 /// <summary>
 /// 后台轮询采集器：每秒读一次前台窗口，切换应用/空闲/跨零点/休眠恢复时切分会话，
@@ -84,9 +85,12 @@ internal sealed class TrackerService : IDisposable
     public TrackerService(SessionStore store)
     {
         _store = store;
+        _deviceId = store.GetDeviceId();
         if (int.TryParse(store.GetMeta("idle_minutes"), out var minutes) && minutes is >= 1 and <= 60)
             IdleThreshold = TimeSpan.FromMinutes(minutes);
     }
+
+    private readonly string _deviceId;
 
     public void Start()
     {
@@ -190,7 +194,7 @@ internal sealed class TrackerService : IDisposable
         else
         {
             FinalizeCurrent(nowUtc);
-            _current = new ActiveSession(Guid.NewGuid().ToString("N"), appKey, exePath ?? "", title, nowUtc, 1, 0);
+            _current = new ActiveSession(Guid.NewGuid().ToString("N"), appKey, exePath ?? "", title, nowUtc, 1, 0, _deviceId);
             _store.UpsertApp(appKey, DisplayName(appKey, exePath, title), exePath);
             _store.UpsertSession(_current, nowUtc);
             _ticksSinceFlush = 0;

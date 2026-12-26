@@ -106,6 +106,8 @@ public sealed class SessionStore
             con.Execute("ALTER TABLE apps ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0");
         if (!HasColumn(con, "apps", "is_hidden"))
             con.Execute("ALTER TABLE apps ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0");
+        if (!HasColumn(con, "sessions", "source_device"))
+            con.Execute("ALTER TABLE sessions ADD COLUMN source_device TEXT");
 
         // 多账户迁移：旧版 platform_snapshot（主键无 account）重建为新结构
         if (!HasColumn(con, "platform_snapshot", "account"))
@@ -194,8 +196,8 @@ public sealed class SessionStore
         con.Execute(
             """
             INSERT OR REPLACE INTO sessions(id, app_key, exe_path, window_title, start_utc, end_utc,
-                                            active_seconds, idle_seconds, anomaly, schema_version)
-            VALUES($id, $app, $exe, $title, $start, $end, $act, $idle, $anomaly, 1)
+                                            active_seconds, idle_seconds, anomaly, schema_version, source_device)
+            VALUES($id, $app, $exe, $title, $start, $end, $act, $idle, $anomaly, 1, $dev)
             """,
             new()
             {
@@ -208,6 +210,7 @@ public sealed class SessionStore
                 ["$act"] = s.ActiveSeconds,
                 ["$idle"] = s.IdleSeconds,
                 ["$anomaly"] = anomaly,
+                ["$dev"] = s.SourceDevice,
             });
     }
 
@@ -331,6 +334,132 @@ public sealed class SessionStore
                 updated_utc = excluded.updated_utc
             """,
             new() { ["$k"] = appKey, ["$n"] = name, ["$e"] = exePath, ["$u"] = DateTime.UtcNow.ToString("O") });
+    }
+
+    // ---------- 多电脑同步（导出 / 导入合并） ----------
+
+    /// <summary>本机设备 ID（首次调用时生成并保存）。</summary>
+    public string GetDeviceId()
+    {
+        var id = GetMeta("device_id");
+        if (!string.IsNullOrEmpty(id)) return id;
+        id = Guid.NewGuid().ToString("N");
+        SetMeta("device_id", id);
+        return id;
+    }
+
+    /// <summary>导出本机全部会话 / 应用信息 / 分类归属，用于在另一台电脑导入合并。</summary>
+    public ExportBundle ExportBundle(DateTime nowUtc)
+    {
+        using var con = Open();
+        var sessions = con.Query(
+            "SELECT id, app_key, exe_path, start_utc, end_utc, active_seconds, idle_seconds, source_device FROM sessions ORDER BY start_utc",
+            r => new ExportSession(
+                r.GetString(0),
+                r.GetString(1),
+                r.IsDBNull(2) ? null : r.GetString(2),
+                r.GetString(3),
+                r.GetString(4),
+                r.GetDouble(5),
+                r.GetDouble(6),
+                r.IsDBNull(7) ? null : r.GetString(7)));
+        var apps = con.Query(
+            "SELECT app_key, name, exe_path FROM apps",
+            r => new ExportApp(r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2)));
+        var categories = con.Query("SELECT name FROM categories", r => new ExportCategory(r.GetString(0)));
+        var appCategories = con.Query(
+            "SELECT ac.app_key, c.name FROM app_category ac JOIN categories c ON c.id = ac.category_id",
+            r => new ExportAppCategory(r.GetString(0), r.GetString(1)));
+
+        return new ExportBundle("TimeRailExport", 1, nowUtc.ToString("O"), GetDeviceId(),
+            Environment.MachineName, sessions, apps, categories, appCategories);
+    }
+
+    /// <summary>
+    /// 导入另一台设备的导出文件并合并：
+    /// - 会话按 UUID 幂等去重（重复导入不会重复计时）；
+    /// - 同一应用的会话归并到同一 app_key（先按 exe 路径锚定本机已有条目，其次沿用原 key）→ 时长自动相加；
+    /// - 分类按名称对齐（不同设备的分类 id 无关）；应用显示名不覆盖本机已有改名。
+    /// </summary>
+    public (int Added, int Total) ImportBundle(ExportBundle bundle, DateTime nowUtc)
+    {
+        using var con = Open();
+        var now = nowUtc.ToString("O");
+
+        foreach (var app in bundle.Apps)
+        {
+            con.Execute(
+                "INSERT INTO apps(app_key, name, exe_path, source, updated_utc) VALUES($k, $n, $e, 'imported', $u) " +
+                "ON CONFLICT(app_key) DO NOTHING",
+                new()
+                {
+                    ["$k"] = app.AppKey,
+                    ["$n"] = app.Name,
+                    ["$e"] = (object?)app.ExePath ?? DBNull.Value,
+                    ["$u"] = now,
+                });
+        }
+
+        // 分类按名称对齐
+        var catIds = new Dictionary<string, long>();
+        foreach (var c in bundle.Categories)
+        {
+            if (string.IsNullOrWhiteSpace(c.Name)) continue;
+            var found = con.Query("SELECT id FROM categories WHERE name = $n",
+                r => r.GetInt64(0), new() { ["$n"] = c.Name });
+            if (found.Count > 0)
+            {
+                catIds[c.Name] = found[0];
+                continue;
+            }
+            con.Execute("INSERT INTO categories(name, created_utc) VALUES($n, $u)",
+                new() { ["$n"] = c.Name, ["$u"] = now });
+            catIds[c.Name] = con.Query("SELECT last_insert_rowid()", r => r.GetInt64(0))[0];
+        }
+
+        var exeByApp = new Dictionary<string, string>();
+        foreach (var app in bundle.Apps)
+            if (!string.IsNullOrEmpty(app.ExePath)) exeByApp[app.AppKey] = app.ExePath!;
+
+        string ResolveKey(string appKey, string? exePath)
+        {
+            if (!string.IsNullOrEmpty(exePath) && FindKeyByExePath(exePath) is { } localKey) return localKey;
+            return appKey;
+        }
+
+        var added = 0;
+        foreach (var s in bundle.Sessions)
+        {
+            var key = ResolveKey(s.AppKey, s.ExePath);
+            added += con.Execute(
+                """
+                INSERT OR IGNORE INTO sessions(id, app_key, exe_path, window_title, start_utc, end_utc,
+                                               active_seconds, idle_seconds, anomaly, schema_version, source_device)
+                VALUES($id, $app, $exe, '', $start, $end, $act, $idle, 0, 1, $dev)
+                """,
+                new()
+                {
+                    ["$id"] = s.Id,
+                    ["$app"] = key,
+                    ["$exe"] = (object?)s.ExePath ?? DBNull.Value,
+                    ["$start"] = s.StartUtc,
+                    ["$end"] = s.EndUtc,
+                    ["$act"] = s.ActiveSeconds,
+                    ["$idle"] = s.IdleSeconds,
+                    ["$dev"] = (object?)s.SourceDevice ?? DBNull.Value,
+                });
+        }
+
+        foreach (var ac in bundle.AppCategories)
+        {
+            if (!catIds.TryGetValue(ac.Category, out var cid)) continue;
+            exeByApp.TryGetValue(ac.AppKey, out var exe);
+            var key = ResolveKey(ac.AppKey, exe);
+            con.Execute("INSERT OR IGNORE INTO app_category(app_key, category_id) VALUES($k, $c)",
+                new() { ["$k"] = key, ["$c"] = cid });
+        }
+
+        return (added, bundle.Sessions.Count);
     }
 
     // ---------- 平台官方时长快照（L1，Steam 等，支持多账户） ----------
@@ -735,6 +864,20 @@ public sealed record SnapshotRow(double TotalMinutes, long RecentMinutes, DateTi
 
 /// <summary>已添加的 Steam 账户。</summary>
 public sealed record SteamAccountRow(string SteamId, string? Label, string KeyEnc, DateTime? LastSyncUtc);
+
+/// <summary>导出/导入的数据包（多电脑同步）。</summary>
+public sealed record ExportSession(string Id, string AppKey, string? ExePath, string StartUtc, string EndUtc,
+    double ActiveSeconds, double IdleSeconds, string? SourceDevice);
+
+public sealed record ExportApp(string AppKey, string Name, string? ExePath);
+
+public sealed record ExportCategory(string Name);
+
+public sealed record ExportAppCategory(string AppKey, string Category);
+
+public sealed record ExportBundle(string Magic, int Version, string ExportedUtc, string DeviceId, string DeviceName,
+    List<ExportSession> Sessions, List<ExportApp> Apps, List<ExportCategory> Categories,
+    List<ExportAppCategory> AppCategories);
 
 /// <summary>单个会话（详情页统计用）。</summary>
 public sealed record AppSessionRow(DateTime StartUtc, double ActiveSeconds);
