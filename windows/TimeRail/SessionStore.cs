@@ -376,7 +376,15 @@ public sealed class SessionStore
     {
         using var con = Open();
         var rows = con.Query(
-            "SELECT name, is_game, cover_path, exe_path, is_favorite FROM apps WHERE app_key = $k",
+            """
+            SELECT name, is_game, cover_path,
+                   COALESCE(a.exe_path,
+                       (SELECT s2.exe_path FROM sessions s2
+                        WHERE s2.app_key = a.app_key AND s2.exe_path IS NOT NULL
+                        ORDER BY s2.start_utc DESC LIMIT 1)) AS exe_path,
+                   is_favorite
+            FROM apps a WHERE app_key = $k
+            """,
             r => new AppInfo(
                 appKey,
                 r.GetString(0),

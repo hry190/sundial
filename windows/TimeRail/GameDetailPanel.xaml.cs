@@ -99,10 +99,70 @@ public partial class GameDetailPanel : UserControl
         TotalText.Text = SessionStore.FormatDuration(total);
         TodayText.Text = SessionStore.FormatDuration(today);
         TwoWeekText.Text = SessionStore.FormatDuration(twoWeeks);
-        var lastText = lastUtc is null ? "从未" : lastUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
-        MetaText.Text = $"上次游玩：{lastText}　·　总时长：{SessionStore.FormatDuration(total)}";
+
+        // 最后运行日期（学 Steam）：今天启动过就显示“今天”
+        var lastLocal = lastUtc?.ToLocalTime();
+        var lastText = lastLocal is null
+            ? "从未"
+            : lastLocal.Value.Date == todayDate ? "今天" : lastLocal.Value.ToString("yyyy-MM-dd");
+        MetaText.Text = $"最后运行日期：{lastText}　·　总时长：{SessionStore.FormatDuration(total)}";
 
         DailyGrid.ItemsSource = _store.GetDailyPlay(_appKey, 60);
+        UpdateStartButton();
+    }
+
+    // ---------- 启动程序（学 Steam 的“开始”按钮） ----------
+
+    private void Start_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_exePath)) return;
+
+        if (!File.Exists(_exePath))
+        {
+            MessageBox.Show(Window.GetWindow(this)!,
+                $"找不到程序文件：\n{_exePath}", "无法启动",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = _exePath,
+                WorkingDirectory = Path.GetDirectoryName(_exePath) ?? "",
+                UseShellExecute = true,
+            });
+            UpdateStartButton();
+            _onChanged?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(Window.GetWindow(this)!,
+                $"启动失败：{ex.Message}", "无法启动",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    /// <summary>程序正在运行时显示“运行中”并禁用按钮（学 Steam）。</summary>
+    private void UpdateStartButton()
+    {
+        var procName = Path.GetFileNameWithoutExtension(_exePath ?? "");
+        var running = false;
+        if (procName.Length > 0)
+        {
+            try
+            {
+                running = System.Diagnostics.Process.GetProcessesByName(procName).Length > 0;
+            }
+            catch
+            {
+                running = false;
+            }
+        }
+
+        StartButton.IsEnabled = !string.IsNullOrEmpty(_exePath) && !running;
+        StartButton.Content = running ? "运行中" : "开始";
     }
 
     // ---------- 收藏与管理菜单（学 Steam 游戏页） ----------

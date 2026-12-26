@@ -206,6 +206,13 @@
                             Margin="8,0,0,0" Click="Gear_Click"
                             ToolTip="本应用的设置：更换封面、收藏、打开安装目录" />
                 </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                            Margin="0,0,24,18">
+                    <!-- Steam 式绿色“开始”按钮：启动该程序 -->
+                    <Button x:Name="StartButton" Content="开始" Style="{StaticResource GreenBtn}"
+                            Width="150" Height="38" FontSize="16" Click="Start_Click"
+                            ToolTip="启动该程序" />
+                </StackPanel>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="24,0,24,14">
                     <Border Width="192" Height="72" CornerRadius="4" Background="{StaticResource LineBrush}"
                             ClipToBounds="True">
