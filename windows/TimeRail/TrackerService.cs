@@ -39,6 +39,18 @@ internal sealed class TrackerService : IDisposable
 
     private readonly object _gate = new();
 
+    // exe 路径 → app 键的锚定缓存（P0-4 补强）：游戏更新改变文件大小产生新键时，
+    // 只要 exe 路径未变就沿用库里已有的键，避免同一游戏裂成多条
+    private readonly Dictionary<string, string> _anchorCache = new();
+
+    private string KeyForExe(string path)
+    {
+        if (_anchorCache.TryGetValue(path, out var cached)) return cached;
+        var key = _store.FindKeyByExePath(path) ?? AppKeys.FromExePath(path);
+        _anchorCache[path] = key;
+        return key;
+    }
+
     public TrackerService(SessionStore store) => _store = store;
 
     public void Start()
@@ -115,7 +127,7 @@ internal sealed class TrackerService : IDisposable
         var idle = NativeMethods.GetIdleTime();
         var exePath = NativeMethods.GetForegroundWindowImagePath();
         var title = NativeMethods.GetForegroundWindowTitle();
-        var appKey = exePath is null ? "title:" + title : AppKeys.FromExePath(exePath);
+        var appKey = exePath is null ? "title:" + title : KeyForExe(exePath);
         var isSelf = _selfKey is not null && appKey == _selfKey;
         var isIdle = idle >= _idleThreshold;
 

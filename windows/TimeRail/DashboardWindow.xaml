@@ -16,8 +16,6 @@
             <CheckBox x:Name="AutoStartCheck" Margin="28,0,0,0" VerticalAlignment="Center"
                       Content="开机自动启动（最小化到托盘）"
                       Checked="AutoStart_Changed" Unchecked="AutoStart_Changed" />
-            <Button x:Name="RefreshButton" Content="刷新" Width="64" Margin="20,0,0,0"
-                    Click="Refresh_Click" />
             <TextBlock Text="双击条目打开详情页" Foreground="Gray" FontSize="11"
                        VerticalAlignment="Center" Margin="16,0,0,0" />
         </StackPanel>

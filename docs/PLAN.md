@@ -185,6 +185,7 @@ flowchart LR
   - `playtime_2weeks`：近两周时长
   - `playtime_windows / playtime_mac / playtime_linux`：**分系统时长**（2021 年起支持）——正好对应 PC 端
   - `rtime_last_played`：最后游玩时间
+- 请求必须带 `include_played_free_games=true`，否则免费游戏（CS2 / Dota2 等）完全查不到（评审 P1-2）；`playtime_windows/mac/linux` 缺失的老数据回退 `playtime_forever`；响应做本地缓存 + 时间戳，避免重复全量拉取。
 - 另有 `GetRecentlyPlayedGames` 补充近期数据。配额宽裕（key 级别每日数万次调用），App 每 6 小时或每次启动刷新一次 + 本地缓存，绰绰有余。
 - **跨设备**：数据在 Steam 服务器上，PC 端和 Android 端**各自**用同一个 key + SteamID 直接拉取——不需要也不经过我们的同步通道。安卓端装好 App、填一次配置，就能看到与 PC 端一致的 Steam 总时长。
 
@@ -209,6 +210,7 @@ flowchart LR
 - **采集**：`UsageStatsManager.queryEvents` 取 `ACTIVITY_RESUMED / ACTIVITY_PAUSED`（旧系统为 MOVE_TO_FOREGROUND/BACKGROUND）事件 → 切成会话。**无网可用、无需常驻服务**：
   - WorkManager 每 15 分钟增量拉取（游标 = 上次事件时间戳）；
   - 打开 App 时立即补采一次。
+- 锁屏修剪（评审 P1-4）：部分场景锁屏不产生 `ACTIVITY_PAUSED` 导致会话虚长 → API 30+ 用 `SCREEN_INTERACTIVE / SCREEN_NON_INTERACTIVE` 事件修剪会话边界，API 26–29 用旧屏幕事件常量或按小时聚合兜底；与"数字健康"对比验收时注明统计口径差异（锁屏、分屏、画中画）。
 - **首次安装的历史导入**：授权后可查询系统保留的历史聚合（按日约 7 天、按周/月/年更长），把装 App 之前的使用时长导入为"导入数据"（source=imported），不必从零开始。
 - **权限**：需要「使用情况访问权」特殊权限（`PACKAGE_USAGE_STATS`）→ 引导跳转系统设置页，附一段"我们只读包名和起止时间"的说明（开源可审计是说服力）。
 - **新装应用检测**（对应 PC 端的游戏发现）：

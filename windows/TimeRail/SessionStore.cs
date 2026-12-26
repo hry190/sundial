@@ -216,8 +216,18 @@ public sealed class SessionStore
 
     // ---------- 详情页 ----------
 
-    public AppInfo? GetAppInfo(string appKey)
+    /// <summary>按 exe 路径找已有 app 键（P0-4 锚定：游戏更新改变文件大小后仍归并为同一应用）。</summary>
+    public string? FindKeyByExePath(string exePath)
     {
+        using var con = Open();
+        var rows = con.Query(
+            "SELECT app_key FROM apps WHERE exe_path = $p LIMIT 1",
+            r => r.GetString(0),
+            new() { ["$p"] = exePath });
+        return rows.Count > 0 ? rows[0] : null;
+    }
+
+    public AppInfo? GetAppInfo(string appKey)    {
         using var con = Open();
         var rows = con.Query(
             "SELECT name, alias, is_game, cover_path FROM apps WHERE app_key = $k",

@@ -29,8 +29,6 @@ public partial class DashboardWindow : Window
         Refresh();
     }
 
-    private void Refresh_Click(object sender, RoutedEventArgs e) => Refresh();
-
     private void AutoStart_Changed(object sender, RoutedEventArgs e)
     {
         if (AutoStartCheck is null) return; // XAML 解析期间触发
