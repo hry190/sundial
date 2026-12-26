@@ -38,6 +38,7 @@ public partial class DashboardWindow : Window
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
         new SettingsWindow(_store) { Owner = this }.ShowDialog();
+        LoadStats(); // 同步 Steam 等设置变更后立即刷新列表
     }
 
     private void LoadStats()

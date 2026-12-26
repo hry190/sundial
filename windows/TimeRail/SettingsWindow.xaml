@@ -167,23 +167,24 @@
                     <StackPanel x:Name="PageSteam" Visibility="Collapsed">
                         <TextBlock Text="Steam 官方时长" Foreground="#1A9FFF" FontWeight="SemiBold" FontSize="15"
                                    Margin="0,0,0,14" />
-                        <TextBlock Text="填入 Steam Web API Key 与你的 SteamID64，时轨会拉取账号内每款游戏的官方累计时长。"
+                        <TextBlock Text="支持多个 Steam 账户：每个账户用自己的 API Key 同步；同一游戏在多个账号上的官方时长自动合并显示。Key 只保存在本机（Windows 加密）。"
                                    Foreground="#8B929A" FontSize="12" TextWrapping="Wrap" />
-                        <TextBlock Text="Key 只保存在本机（Windows 加密），不上传到任何服务器。"
-                                   Foreground="#8B929A" FontSize="12" Margin="0,4,0,12" TextWrapping="Wrap" />
-                        <TextBlock Text="Steam Web API Key" Foreground="#DCDEDF" Margin="0,0,0,4" />
-                        <TextBox x:Name="SteamKeyBox" Style="{StaticResource DarkBox}" Width="420"
-                                 HorizontalAlignment="Left" />
-                        <TextBlock Text="SteamID64（17 位数字）" Foreground="#DCDEDF" Margin="0,10,0,4" />
+                        <TextBlock Text="已添加的账户" Foreground="#DCDEDF" Margin="0,14,0,6" />
+                        <StackPanel x:Name="SteamAccountsPanel" />
+                        <TextBlock Text="添加 / 更新账户" Foreground="#DCDEDF" Margin="0,8,0,6" />
+                        <TextBlock Text="SteamID64（17 位数字）" Foreground="#8B929A" FontSize="12" Margin="0,0,0,4" />
                         <TextBox x:Name="SteamIdBox" Style="{StaticResource DarkBox}" Width="260"
+                                 HorizontalAlignment="Left" />
+                        <TextBlock Text="Steam Web API Key" Foreground="#8B929A" FontSize="12" Margin="0,10,0,4" />
+                        <TextBox x:Name="SteamKeyBox" Style="{StaticResource DarkBox}" Width="420"
                                  HorizontalAlignment="Left" />
                         <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
                             <Button x:Name="SteamSyncButton" Content="保存并同步" Style="{StaticResource GreenBtn}"
                                     Width="130" Click="SteamSync_Click" />
                             <TextBlock x:Name="SteamStatusText" Foreground="#8B929A" VerticalAlignment="Center"
-                                       Margin="14,0,0,0" TextWrapping="Wrap" MaxWidth="380" />
+                                       Margin="14,0,0,0" TextWrapping="Wrap" MaxWidth="360" />
                         </StackPanel>
-                        <TextBlock Text="获取方式：steamcommunity.com/dev/apikey 免费申请 Key（域名随意填）；SteamID64 可在 steamid.io 查询。"
+                        <TextBlock Text="获取方式：每个账户各自在 steamcommunity.com/dev/apikey 免费申请 Key（域名随意填）；SteamID64 可在 steamid.io 查询。"
                                    Foreground="#56707F" FontSize="11" Margin="0,14,0,0" TextWrapping="Wrap" />
                     </StackPanel>
                 </StackPanel>

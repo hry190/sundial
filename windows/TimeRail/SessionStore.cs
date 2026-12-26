@@ -78,13 +78,19 @@ public sealed class SessionStore
                 PRIMARY KEY(app_key, category_id));
             CREATE TABLE IF NOT EXISTS platform_snapshot(
                 platform TEXT NOT NULL,
+                account TEXT NOT NULL DEFAULT '',
                 app_key TEXT NOT NULL,
                 name TEXT NOT NULL,
                 total_minutes INTEGER NOT NULL,
                 recent_minutes INTEGER NOT NULL,
                 last_played_utc TEXT,
                 fetched_utc TEXT NOT NULL,
-                PRIMARY KEY(platform, app_key));
+                PRIMARY KEY(platform, account, app_key));
+            CREATE TABLE IF NOT EXISTS steam_accounts(
+                steam_id TEXT PRIMARY KEY,
+                key_enc TEXT NOT NULL,
+                label TEXT,
+                last_sync_utc TEXT);
             """);
 
         // 轻量迁移：为旧库补充新增列（列名是代码内置常量，可安全拼接）
@@ -98,6 +104,38 @@ public sealed class SessionStore
             con.Execute("ALTER TABLE sessions ADD COLUMN anomaly INTEGER NOT NULL DEFAULT 0");
         if (!HasColumn(con, "apps", "is_favorite"))
             con.Execute("ALTER TABLE apps ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0");
+
+        // 多账户迁移：旧版 platform_snapshot（主键无 account）重建为新结构
+        if (!HasColumn(con, "platform_snapshot", "account"))
+        {
+            con.Execute("ALTER TABLE platform_snapshot RENAME TO platform_snapshot_legacy");
+            con.Execute("""
+                CREATE TABLE platform_snapshot(
+                    platform TEXT NOT NULL,
+                    account TEXT NOT NULL DEFAULT '',
+                    app_key TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    total_minutes INTEGER NOT NULL,
+                    recent_minutes INTEGER NOT NULL,
+                    last_played_utc TEXT,
+                    fetched_utc TEXT NOT NULL,
+                    PRIMARY KEY(platform, account, app_key));
+                """);
+            con.Execute("""
+                INSERT OR IGNORE INTO platform_snapshot(platform, account, app_key, name, total_minutes, recent_minutes, last_played_utc, fetched_utc)
+                SELECT platform, COALESCE((SELECT value FROM meta WHERE key = 'steam_id'), 'legacy'),
+                       app_key, name, total_minutes, recent_minutes, last_played_utc, fetched_utc
+                FROM platform_snapshot_legacy
+                """);
+            con.Execute("DROP TABLE platform_snapshot_legacy");
+        }
+        // 旧版单账户 meta → 多账户表（有 Key 时自动迁移）
+        con.Execute("""
+            INSERT OR IGNORE INTO steam_accounts(steam_id, key_enc)
+            SELECT (SELECT value FROM meta WHERE key = 'steam_id'), (SELECT value FROM meta WHERE key = 'steam_api_key_enc')
+            WHERE (SELECT value FROM meta WHERE key = 'steam_id') IS NOT NULL
+              AND (SELECT value FROM meta WHERE key = 'steam_api_key_enc') IS NOT NULL
+            """);
     }
 
     /// <summary>
@@ -211,14 +249,17 @@ public sealed class SessionStore
             return 0;
         });
 
-        // Steam 官方时长快照合并（L1 数据，含暂无本地会话的 Steam 游戏）
+        // Steam 官方时长快照合并（L1 数据，多账户求和；含暂无本地会话的 Steam 游戏）
         con.Query(
             """
-            SELECT p.app_key, COALESCE(a.name, p.name) AS name, p.total_minutes,
-                   p.last_played_utc, COALESCE(a.is_favorite, 0) AS fav, a.cover_path
+            SELECT p.app_key, COALESCE(a.name, p.name) AS name,
+                   SUM(p.total_minutes) AS total_minutes,
+                   MAX(p.last_played_utc) AS last_played,
+                   COALESCE(a.is_favorite, 0) AS fav, a.cover_path
             FROM platform_snapshot p
             LEFT JOIN apps a ON a.app_key = p.app_key
             WHERE p.platform = 'steam'
+            GROUP BY p.app_key
             """,
             r =>
             {
@@ -250,12 +291,14 @@ public sealed class SessionStore
         return result.Values.OrderByDescending(r => r.SortSeconds).ToList();
     }
 
-    // ---------- 平台官方时长快照（L1，Steam 等） ----------
+    // ---------- 平台官方时长快照（L1，Steam 等，支持多账户） ----------
 
-    /// <summary>写入 Steam 官方时长快照，并为每款游戏建立应用条目（无则创建，用户改名不受影响）。</summary>
-    public void UpsertSteamGames(List<SteamGame> games, DateTime fetchedUtc)
+    /// <summary>写入某 Steam 账户的官方时长快照（先清该账户旧快照），并为游戏建立应用条目。</summary>
+    public void UpsertSteamGames(List<SteamGame> games, string account, DateTime fetchedUtc)
     {
         using var con = Open();
+        con.Execute("DELETE FROM platform_snapshot WHERE platform = 'steam' AND account = $a",
+            new() { ["$a"] = account });
         foreach (var g in games)
         {
             var key = $"steam:{g.AppId}";
@@ -264,11 +307,12 @@ public sealed class SessionStore
                 : (string?)null;
             con.Execute(
                 """
-                INSERT OR REPLACE INTO platform_snapshot(platform, app_key, name, total_minutes, recent_minutes, last_played_utc, fetched_utc)
-                VALUES('steam', $k, $n, $t, $r, $l, $f)
+                INSERT OR REPLACE INTO platform_snapshot(platform, account, app_key, name, total_minutes, recent_minutes, last_played_utc, fetched_utc)
+                VALUES('steam', $a, $k, $n, $t, $r, $l, $f)
                 """,
                 new()
                 {
+                    ["$a"] = account,
                     ["$k"] = key,
                     ["$n"] = g.Name,
                     ["$t"] = g.TotalMinutes,
@@ -283,12 +327,15 @@ public sealed class SessionStore
         }
     }
 
+    /// <summary>聚合查询某游戏的官方快照（多账户求和）。</summary>
     public SnapshotRow? GetSnapshot(string appKey)
     {
         using var con = Open();
         var rows = con.Query(
-            "SELECT total_minutes, recent_minutes, last_played_utc, fetched_utc FROM platform_snapshot " +
-            "WHERE app_key = $k ORDER BY fetched_utc DESC LIMIT 1",
+            """
+            SELECT SUM(total_minutes), COALESCE(SUM(recent_minutes), 0), MAX(last_played_utc), MAX(fetched_utc)
+            FROM platform_snapshot WHERE app_key = $k GROUP BY app_key
+            """,
             r =>
             {
                 var lastPlayed = r.IsDBNull(2) ? (DateTime?)null : DateTime.Parse(r.GetString(2)).ToUniversalTime();
@@ -297,6 +344,44 @@ public sealed class SessionStore
             },
             new() { ["$k"] = appKey });
         return rows.Count > 0 ? rows[0] : null;
+    }
+
+    // ---------- Steam 账户（多账户） ----------
+
+    public List<SteamAccountRow> GetSteamAccounts()
+    {
+        using var con = Open();
+        return con.Query(
+            "SELECT steam_id, label, key_enc, last_sync_utc FROM steam_accounts ORDER BY last_sync_utc DESC",
+            r => new SteamAccountRow(
+                r.GetString(0),
+                r.IsDBNull(1) ? null : r.GetString(1),
+                r.GetString(2),
+                r.IsDBNull(3) ? (DateTime?)null : DateTime.Parse(r.GetString(3)).ToUniversalTime()));
+    }
+
+    public void UpsertSteamAccount(string steamId, string keyEnc)
+    {
+        using var con = Open();
+        con.Execute(
+            "INSERT INTO steam_accounts(steam_id, key_enc) VALUES($s, $k) " +
+            "ON CONFLICT(steam_id) DO UPDATE SET key_enc = excluded.key_enc",
+            new() { ["$s"] = steamId, ["$k"] = keyEnc });
+    }
+
+    public void SetSteamAccountSynced(string steamId, DateTime utc)
+    {
+        using var con = Open();
+        con.Execute("UPDATE steam_accounts SET last_sync_utc = $t WHERE steam_id = $s",
+            new() { ["$t"] = utc.ToString("O"), ["$s"] = steamId });
+    }
+
+    public void RemoveSteamAccount(string steamId)
+    {
+        using var con = Open();
+        con.Execute("DELETE FROM platform_snapshot WHERE platform = 'steam' AND account = $s",
+            new() { ["$s"] = steamId });
+        con.Execute("DELETE FROM steam_accounts WHERE steam_id = $s", new() { ["$s"] = steamId });
     }
 
     /// <summary>
@@ -587,6 +672,9 @@ public sealed record AppInfo(string AppKey, string Name, bool IsGame, string? Co
 
 /// <summary>平台官方时长快照（Steam 等，L1 数据）。</summary>
 public sealed record SnapshotRow(double TotalMinutes, long RecentMinutes, DateTime? LastPlayedUtc, DateTime FetchedUtc);
+
+/// <summary>已添加的 Steam 账户。</summary>
+public sealed record SteamAccountRow(string SteamId, string? Label, string KeyEnc, DateTime? LastSyncUtc);
 
 /// <summary>单个会话（详情页统计用）。</summary>
 public sealed record AppSessionRow(DateTime StartUtc, double ActiveSeconds);

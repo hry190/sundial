@@ -3,8 +3,10 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace TimeRail;
 
@@ -47,8 +49,7 @@ public partial class SettingsWindow : Window
         }
 
         SteamIdBox.Text = _store.GetMeta("steam_id") ?? "";
-        if (_store.GetMeta("steam_api_key_enc") is not null)
-            SteamStatusText.Text = "已保存过 Key：直接点“保存并同步”即可刷新官方时长";
+        RefreshSteamAccounts();
 
         _loading = false;
     }
@@ -94,35 +95,103 @@ public partial class SettingsWindow : Window
         }
     }
 
-    // ---------- Steam 官方时长同步 ----------
+    // ---------- Steam 官方时长同步（多账户） ----------
+
+    private void RefreshSteamAccounts()
+    {
+        SteamAccountsPanel.Children.Clear();
+        var accounts = _store.GetSteamAccounts();
+        if (accounts.Count == 0)
+        {
+            SteamAccountsPanel.Children.Add(new TextBlock
+            {
+                Text = "还没有账户——在下方填入 SteamID64 和 API Key 添加",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x56, 0x70, 0x7F)),
+                FontSize = 12,
+            });
+            return;
+        }
+
+        foreach (var a in accounts)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+            row.Children.Add(new TextBlock
+            {
+                Text = a.SteamId + (a.LastSyncUtc is { } t ? $"　上次同步 {t.ToLocalTime():MM-dd HH:mm}" : "　尚未同步"),
+                Foreground = new SolidColorBrush(Color.FromRgb(0xDC, 0xDE, 0xDF)),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                Width = 300,
+            });
+
+            var sid = a.SteamId;
+            var sync = new Button
+            {
+                Content = "同步",
+                Style = (Style)FindResource("GhostBtn"),
+                Margin = new Thickness(8, 0, 0, 0),
+            };
+            sync.Click += async (_, _) => await SyncExistingAccountAsync(sid);
+            row.Children.Add(sync);
+
+            var remove = new Button
+            {
+                Content = "移除",
+                Style = (Style)FindResource("GhostBtn"),
+                Margin = new Thickness(8, 0, 0, 0),
+            };
+            remove.Click += (_, _) => RemoveSteamAccount(sid);
+            row.Children.Add(remove);
+
+            SteamAccountsPanel.Children.Add(row);
+        }
+    }
+
+    private async Task SyncExistingAccountAsync(string steamId)
+    {
+        var account = _store.GetSteamAccounts().FirstOrDefault(a => a.SteamId == steamId);
+        if (account is null) return;
+        var key = UnprotectKey(account.KeyEnc);
+        if (key is null)
+        {
+            SteamStatusText.Text = "该账户的 Key 无法解密，请重新填写 Key 后点“保存并同步”";
+            return;
+        }
+        await SyncAccountCoreAsync(steamId, key);
+    }
 
     private async void SteamSync_Click(object sender, RoutedEventArgs e)
     {
         var steamId = SteamIdBox.Text.Trim();
+        var key = SteamKeyBox.Text.Trim();
         if (steamId.Length == 0)
         {
             SteamStatusText.Text = "请填写 SteamID64";
             return;
         }
-
-        var key = SteamKeyBox.Text.Trim();
-        if (key.Length == 0) key = UnprotectKey(_store.GetMeta("steam_api_key_enc")) ?? "";
         if (key.Length == 0)
         {
-            SteamStatusText.Text = "请填写 Steam Web API Key";
+            SteamStatusText.Text = "请填写 Steam Web API Key（已有账户请点该行“同步”）";
             return;
         }
+        await SyncAccountCoreAsync(steamId, key);
+    }
 
+    private async Task SyncAccountCoreAsync(string steamId, string key)
+    {
         try
         {
             SteamSyncButton.IsEnabled = false;
             SteamStatusText.Text = "正在从 Steam 拉取官方时长…";
             var games = await SteamService.GetOwnedGamesAsync(key, steamId);
-            _store.SetMeta("steam_api_key_enc", ProtectKey(key));
+            _store.UpsertSteamGames(games, steamId, DateTime.UtcNow);
+            _store.UpsertSteamAccount(steamId, ProtectKey(key));
+            _store.SetSteamAccountSynced(steamId, DateTime.UtcNow);
             _store.SetMeta("steam_id", steamId);
-            _store.UpsertSteamGames(games, DateTime.UtcNow);
+            SteamKeyBox.Text = "";
             var hours = games.Sum(g => g.TotalMinutes) / 60.0;
-            SteamStatusText.Text = $"同步成功：共 {games.Count} 款游戏，合计约 {hours:0.0} 小时，已加入左侧列表";
+            SteamStatusText.Text = $"同步成功（{steamId}）：共 {games.Count} 款游戏，约 {hours:0.0} 小时";
+            RefreshSteamAccounts();
         }
         catch (Exception ex)
         {
@@ -132,6 +201,15 @@ public partial class SettingsWindow : Window
         {
             SteamSyncButton.IsEnabled = true;
         }
+    }
+
+    private void RemoveSteamAccount(string steamId)
+    {
+        if (MessageBox.Show(this, $"移除 Steam 账户 {steamId}？\n该账户的官方时长快照将被删除（本地自测记录不受影响）。",
+                "移除账户", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        _store.RemoveSteamAccount(steamId);
+        SteamStatusText.Text = "已移除账户 " + steamId;
+        RefreshSteamAccounts();
     }
 
     private static string ProtectKey(string key) =>
