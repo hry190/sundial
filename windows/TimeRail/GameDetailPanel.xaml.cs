@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
@@ -58,7 +59,6 @@ public partial class GameDetailPanel : UserControl
         NameText.Text = name;
         NameBox.Text = name;
         AliasBox.Text = info?.Alias ?? "";
-        GameCheck.IsChecked = info?.IsGame ?? false;
 
         // 封面：Hero 铺底 + 横幅；无图时只显示占位横幅
         var cover = SessionStore.LoadCover(info?.CoverPath);
@@ -98,7 +98,41 @@ public partial class GameDetailPanel : UserControl
         MetaText.Text = $"上次游玩：{lastText}　·　总时长：{SessionStore.FormatDuration(total)}";
 
         DailyGrid.ItemsSource = _store.GetDailyPlay(_appKey, 60);
+        LoadCategoryChips();
         HintText.Text = "";
+    }
+
+    /// <summary>分类多选归属：每个分类一枚可勾选标签（选中=蓝底，Steam 收藏夹风格）。</summary>
+    private void LoadCategoryChips()
+    {
+        PanelCategoryChips.Children.Clear();
+        var categories = _store.GetCategories();
+        if (categories.Count == 0)
+        {
+            PanelCategoryChips.Children.Add(new TextBlock
+            {
+                Text = "尚无分类——点击左侧“＋ 新建分类”创建",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x8B, 0x92, 0x9A)),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 4, 0, 0),
+            });
+            return;
+        }
+
+        var memberIds = new HashSet<long>(_store.GetAppCategoryIds(_appKey));
+        foreach (var c in categories)
+        {
+            var chip = new ToggleButton
+            {
+                Content = c.Name,
+                Tag = c.Id,
+                IsChecked = memberIds.Contains(c.Id),
+                Margin = new Thickness(0, 0, 8, 8),
+                Style = (Style)FindResource("CatToggle"),
+            };
+            PanelCategoryChips.Children.Add(chip);
+        }
     }
 
     private void Save_Click(object sender, RoutedEventArgs e)
@@ -114,7 +148,11 @@ public partial class GameDetailPanel : UserControl
         _store.RenameApp(_appKey, name);
         var alias = AliasBox.Text.Trim();
         _store.SetAlias(_appKey, alias.Length == 0 ? null : alias);
-        _store.SetIsGame(_appKey, GameCheck.IsChecked == true);
+        var checkedIds = PanelCategoryChips.Children.OfType<ToggleButton>()
+            .Where(b => b.IsChecked == true && b.Tag is long)
+            .Select(b => (long)b.Tag)
+            .ToList();
+        _store.SetAppCategories(_appKey, checkedIds);
 
         HintText.Text = "已保存";
         Load();

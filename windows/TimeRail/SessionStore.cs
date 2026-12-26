@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -65,6 +66,15 @@ public sealed class SessionStore
             CREATE INDEX IF NOT EXISTS idx_sessions_start ON sessions(start_utc);
             CREATE INDEX IF NOT EXISTS idx_sessions_app ON sessions(app_key);
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS categories(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                sort INTEGER NOT NULL DEFAULT 0,
+                created_utc TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS app_category(
+                app_key TEXT NOT NULL,
+                category_id INTEGER NOT NULL,
+                PRIMARY KEY(app_key, category_id));
             """);
 
         // 轻量迁移：为旧库补充新增列（列名是代码内置常量，可安全拼接）
@@ -246,6 +256,78 @@ public sealed class SessionStore
         }
     }
 
+    // ---------- 自定义分类（R8） ----------
+
+    public List<CategoryRow> GetCategories()
+    {
+        using var con = Open();
+        return con.Query(
+            """
+            SELECT c.id, c.name,
+                   (SELECT COUNT(*) FROM app_category ac WHERE ac.category_id = c.id) AS cnt
+            FROM categories c
+            ORDER BY c.sort, c.id
+            """,
+            r => new CategoryRow(r.GetInt64(0), r.GetString(1), r.GetInt64(2)));
+    }
+
+    public bool CategoryExists(string name)
+    {
+        using var con = Open();
+        var rows = con.Query(
+            "SELECT COUNT(*) FROM categories WHERE name = $n",
+            r => r.GetInt64(0), new() { ["$n"] = name });
+        return rows.Count > 0 && rows[0] > 0;
+    }
+
+    public long CreateCategory(string name)
+    {
+        using var con = Open();
+        con.Execute("INSERT INTO categories(name, created_utc) VALUES($n, $u)",
+            new() { ["$n"] = name, ["$u"] = DateTime.UtcNow.ToString("O") });
+        return con.Query("SELECT last_insert_rowid()", r => r.GetInt64(0))[0];
+    }
+
+    public void RenameCategory(long id, string name)
+    {
+        using var con = Open();
+        con.Execute("UPDATE categories SET name = $n WHERE id = $i",
+            new() { ["$n"] = name, ["$i"] = id });
+    }
+
+    public void DeleteCategory(long id)
+    {
+        using var con = Open();
+        con.Execute("DELETE FROM app_category WHERE category_id = $i", new() { ["$i"] = id });
+        con.Execute("DELETE FROM categories WHERE id = $i", new() { ["$i"] = id });
+    }
+
+    public List<string> GetAppKeysInCategory(long categoryId)
+    {
+        using var con = Open();
+        return con.Query(
+            "SELECT app_key FROM app_category WHERE category_id = $i",
+            r => r.GetString(0), new() { ["$i"] = categoryId });
+    }
+
+    public List<long> GetAppCategoryIds(string appKey)
+    {
+        using var con = Open();
+        return con.Query(
+            "SELECT category_id FROM app_category WHERE app_key = $k",
+            r => r.GetInt64(0), new() { ["$k"] = appKey });
+    }
+
+    /// <summary>整体替换一个应用的分类归属（多选）。</summary>
+    public void SetAppCategories(string appKey, IReadOnlyList<long> categoryIds)
+    {
+        using var con = Open();
+        con.Execute("DELETE FROM app_category WHERE app_key = $k", new() { ["$k"] = appKey });
+        foreach (var id in categoryIds)
+            con.Execute("INSERT OR IGNORE INTO app_category(app_key, category_id) VALUES($k, $i)",
+                new() { ["$k"] = appKey, ["$i"] = id });
+    }
+
     // ---------- 详情页 ----------
 
     /// <summary>按 exe 路径找已有 app 键（P0-4 锚定：游戏更新改变文件大小后仍归并为同一应用）。</summary>
@@ -343,6 +425,9 @@ public sealed record StatRow(
     string DurationText,
     string LastUsedText,
     ImageSource? CoverImage);
+
+/// <summary>用户自定义分类（含已归入应用数）。</summary>
+public sealed record CategoryRow(long Id, string Name, long Count);
 
 /// <summary>应用元信息（详情页）。</summary>
 public sealed record AppInfo(string AppKey, string Name, string? Alias, bool IsGame, string? CoverPath);
