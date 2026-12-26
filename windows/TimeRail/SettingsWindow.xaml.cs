@@ -1,5 +1,8 @@
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -43,6 +46,10 @@ public partial class SettingsWindow : Window
             DbSizeText.Text = "";
         }
 
+        SteamIdBox.Text = _store.GetMeta("steam_id") ?? "";
+        if (_store.GetMeta("steam_api_key_enc") is not null)
+            SteamStatusText.Text = "已保存过 Key：直接点“保存并同步”即可刷新官方时长";
+
         _loading = false;
     }
 
@@ -53,6 +60,7 @@ public partial class SettingsWindow : Window
         PageGeneral.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
         PageTiming.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
         PageData.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
+        PageSteam.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void AutoStart_Changed(object sender, RoutedEventArgs e)
@@ -81,6 +89,64 @@ public partial class SettingsWindow : Window
         catch
         {
             // 打开失败忽略
+        }
+    }
+
+    // ---------- Steam 官方时长同步 ----------
+
+    private async void SteamSync_Click(object sender, RoutedEventArgs e)
+    {
+        var steamId = SteamIdBox.Text.Trim();
+        if (steamId.Length == 0)
+        {
+            SteamStatusText.Text = "请填写 SteamID64";
+            return;
+        }
+
+        var key = SteamKeyBox.Text.Trim();
+        if (key.Length == 0) key = UnprotectKey(_store.GetMeta("steam_api_key_enc")) ?? "";
+        if (key.Length == 0)
+        {
+            SteamStatusText.Text = "请填写 Steam Web API Key";
+            return;
+        }
+
+        try
+        {
+            SteamSyncButton.IsEnabled = false;
+            SteamStatusText.Text = "正在从 Steam 拉取官方时长…";
+            var games = await SteamService.GetOwnedGamesAsync(key, steamId);
+            _store.SetMeta("steam_api_key_enc", ProtectKey(key));
+            _store.SetMeta("steam_id", steamId);
+            _store.UpsertSteamGames(games, DateTime.UtcNow);
+            var hours = games.Sum(g => g.TotalMinutes) / 60.0;
+            SteamStatusText.Text = $"同步成功：共 {games.Count} 款游戏，合计约 {hours:0.0} 小时，已加入左侧列表";
+        }
+        catch (Exception ex)
+        {
+            SteamStatusText.Text = "同步失败：" + ex.Message;
+        }
+        finally
+        {
+            SteamSyncButton.IsEnabled = true;
+        }
+    }
+
+    private static string ProtectKey(string key) =>
+        Convert.ToBase64String(ProtectedData.Protect(
+            Encoding.UTF8.GetBytes(key), null, DataProtectionScope.CurrentUser));
+
+    private static string? UnprotectKey(string? stored)
+    {
+        if (stored is null) return null;
+        try
+        {
+            return Encoding.UTF8.GetString(ProtectedData.Unprotect(
+                Convert.FromBase64String(stored), null, DataProtectionScope.CurrentUser));
+        }
+        catch
+        {
+            return null;
         }
     }
 }

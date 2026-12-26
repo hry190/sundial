@@ -76,6 +76,15 @@ public sealed class SessionStore
                 app_key TEXT NOT NULL,
                 category_id INTEGER NOT NULL,
                 PRIMARY KEY(app_key, category_id));
+            CREATE TABLE IF NOT EXISTS platform_snapshot(
+                platform TEXT NOT NULL,
+                app_key TEXT NOT NULL,
+                name TEXT NOT NULL,
+                total_minutes INTEGER NOT NULL,
+                recent_minutes INTEGER NOT NULL,
+                last_played_utc TEXT,
+                fetched_utc TEXT NOT NULL,
+                PRIMARY KEY(platform, app_key));
             """);
 
         // 轻量迁移：为旧库补充新增列（列名是代码内置常量，可安全拼接）
@@ -164,7 +173,7 @@ public sealed class SessionStore
 
     // ---------- 库列表 ----------
 
-    public List<StatRow> GetStats(int? days)
+    public List<StatRow> GetStats()
     {
         using var con = Open();
         var sql = new StringBuilder(
@@ -180,31 +189,114 @@ public sealed class SessionStore
                         WHERE s2.app_key = s.app_key AND s2.exe_path IS NOT NULL
                         ORDER BY s2.start_utc DESC LIMIT 1)) AS exe
             FROM sessions s LEFT JOIN apps a ON a.app_key = s.app_key
+            GROUP BY s.app_key
             """);
-        var args = new Dictionary<string, object?>();
-        if (days is int d && d > 0)
-        {
-            var fromUtc = DateTime.Today.AddDays(-(d - 1)).ToUniversalTime();
-            sql.Append(" WHERE s.start_utc >= $from");
-            args["$from"] = fromUtc.ToString("O");
-        }
-        sql.Append(" GROUP BY s.app_key ORDER BY total DESC");
 
-        return con.Query(sql.ToString(), r =>
+        var result = new Dictionary<string, StatRow>();
+        con.Query(sql.ToString(), r =>
         {
             var total = r.GetDouble(1);
             var last = DateTime.TryParse(r.GetString(2), out var t) ? t.ToLocalTime() : DateTime.MinValue;
             var cover = r.IsDBNull(4) ? null : r.GetString(4);
             var exe = r.IsDBNull(6) ? null : r.GetString(6);
-            var thumb = LoadCover(cover) ?? LoadFileIcon(exe);
-            return new StatRow(
+            var row = new StatRow(
                 r.GetString(3),
                 r.GetString(0),
                 FormatDuration(total),
                 last == DateTime.MinValue ? "-" : last.ToString("MM-dd HH:mm"),
-                thumb,
-                r.GetInt64(5) != 0);
-        }, args);
+                LoadCover(cover) ?? LoadFileIcon(exe),
+                r.GetInt64(5) != 0,
+                total);
+            result[row.AppKey] = row;
+            return 0;
+        });
+
+        // Steam 官方时长快照合并（L1 数据，含暂无本地会话的 Steam 游戏）
+        con.Query(
+            """
+            SELECT p.app_key, COALESCE(a.name, p.name) AS name, p.total_minutes,
+                   p.last_played_utc, COALESCE(a.is_favorite, 0) AS fav, a.cover_path
+            FROM platform_snapshot p
+            LEFT JOIN apps a ON a.app_key = p.app_key
+            WHERE p.platform = 'steam'
+            """,
+            r =>
+            {
+                var key = r.GetString(0);
+                var seconds = r.GetDouble(2) * 60.0;
+                var lastRaw = r.IsDBNull(3) ? null : r.GetString(3);
+                var lastPlayed = DateTime.TryParse(lastRaw, out var lp) ? lp.ToLocalTime() : DateTime.MinValue;
+                var fav = r.GetInt64(4) != 0;
+                var cover = r.IsDBNull(5) ? null : r.GetString(5);
+                if (result.TryGetValue(key, out var existing))
+                {
+                    // 同一游戏：官方总时长与本地会话取较大者参与排序
+                    result[key] = existing with { SortSeconds = Math.Max(existing.SortSeconds, seconds) };
+                }
+                else
+                {
+                    result[key] = new StatRow(
+                        key,
+                        r.GetString(1),
+                        FormatDuration(seconds),
+                        lastPlayed == DateTime.MinValue ? "-" : lastPlayed.ToString("yyyy-MM-dd"),
+                        LoadCover(cover),
+                        fav,
+                        seconds);
+                }
+                return 0;
+            });
+
+        return result.Values.OrderByDescending(r => r.SortSeconds).ToList();
+    }
+
+    // ---------- 平台官方时长快照（L1，Steam 等） ----------
+
+    /// <summary>写入 Steam 官方时长快照，并为每款游戏建立应用条目（无则创建，用户改名不受影响）。</summary>
+    public void UpsertSteamGames(List<SteamGame> games, DateTime fetchedUtc)
+    {
+        using var con = Open();
+        foreach (var g in games)
+        {
+            var key = $"steam:{g.AppId}";
+            var lastIso = g.LastPlayedUnix is long u && u > 0
+                ? DateTimeOffset.FromUnixTimeSeconds(u).UtcDateTime.ToString("O")
+                : (string?)null;
+            con.Execute(
+                """
+                INSERT OR REPLACE INTO platform_snapshot(platform, app_key, name, total_minutes, recent_minutes, last_played_utc, fetched_utc)
+                VALUES('steam', $k, $n, $t, $r, $l, $f)
+                """,
+                new()
+                {
+                    ["$k"] = key,
+                    ["$n"] = g.Name,
+                    ["$t"] = g.TotalMinutes,
+                    ["$r"] = g.TwoWeekMinutes,
+                    ["$l"] = (object?)lastIso ?? DBNull.Value,
+                    ["$f"] = fetchedUtc.ToString("O"),
+                });
+            con.Execute(
+                "INSERT INTO apps(app_key, name, is_game, source, updated_utc) VALUES($k, $n, 1, 'steam', $u) " +
+                "ON CONFLICT(app_key) DO NOTHING",
+                new() { ["$k"] = key, ["$n"] = g.Name, ["$u"] = fetchedUtc.ToString("O") });
+        }
+    }
+
+    public SnapshotRow? GetSnapshot(string appKey)
+    {
+        using var con = Open();
+        var rows = con.Query(
+            "SELECT total_minutes, recent_minutes, last_played_utc, fetched_utc FROM platform_snapshot " +
+            "WHERE app_key = $k ORDER BY fetched_utc DESC LIMIT 1",
+            r =>
+            {
+                var lastPlayed = r.IsDBNull(2) ? (DateTime?)null : DateTime.Parse(r.GetString(2)).ToUniversalTime();
+                var fetched = DateTime.Parse(r.GetString(3)).ToUniversalTime();
+                return new SnapshotRow(r.GetDouble(0), r.GetInt64(1), lastPlayed, fetched);
+            },
+            new() { ["$k"] = appKey });
+        return rows.Count > 0 ? rows[0] : null;
     }
 
     /// <summary>
@@ -483,7 +575,8 @@ public sealed record StatRow(
     string DurationText,
     string LastUsedText,
     ImageSource? ThumbImage,
-    bool IsFavorite);
+    bool IsFavorite,
+    double SortSeconds);
 
 /// <summary>用户自定义分类（含已归入应用数）。</summary>
 public sealed record CategoryRow(long Id, string Name, long Count);
@@ -491,6 +584,9 @@ public sealed record CategoryRow(long Id, string Name, long Count);
 /// <summary>应用元信息（详情页）。</summary>
 public sealed record AppInfo(string AppKey, string Name, bool IsGame, string? CoverPath,
     string? ExePath, bool IsFavorite);
+
+/// <summary>平台官方时长快照（Steam 等，L1 数据）。</summary>
+public sealed record SnapshotRow(double TotalMinutes, long RecentMinutes, DateTime? LastPlayedUtc, DateTime FetchedUtc);
 
 /// <summary>单个会话（详情页统计用）。</summary>
 public sealed record AppSessionRow(DateTime StartUtc, double ActiveSeconds);

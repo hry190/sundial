@@ -200,7 +200,7 @@
                             <TextBlock Text="&#xE823;" FontFamily="Segoe MDL2 Assets" FontSize="22"
                                        Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" />
                             <StackPanel Margin="10,0,0,0">
-                                <TextBlock Text="总时长" Foreground="{StaticResource MutedBrush}" FontSize="12" />
+                                <TextBlock x:Name="TotalLabel" Text="总时长" Foreground="{StaticResource MutedBrush}" FontSize="12" />
                                 <TextBlock x:Name="TotalBarText" Foreground="White" FontSize="15" Margin="0,3,0,0" />
                             </StackPanel>
                         </StackPanel>

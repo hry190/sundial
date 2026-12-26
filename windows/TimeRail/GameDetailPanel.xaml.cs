@@ -87,15 +87,35 @@ public partial class GameDetailPanel : UserControl
             if (s.StartUtc >= cutoff) twoWeeks += s.ActiveSeconds;
         }
 
-        TotalBarText.Text = SessionStore.FormatDuration(total);
-        TodayText.Text = SessionStore.FormatDuration(today);
-        TwoWeekText.Text = SessionStore.FormatDuration(twoWeeks);
+        // Steam 官方时长快照（L1）：有官方数据时总时长/最后运行日期优先采用官方值
+        var snap = _store.GetSnapshot(_appKey);
+        TotalLabel.Text = snap is null ? "总时长" : "总时长（Steam 官方）";
+        var totalSeconds = total;
+        DateTime? lastRun = lastUtc?.ToLocalTime();
+        if (snap is not null)
+        {
+            var officialSeconds = snap.TotalMinutes * 60.0;
+            if (officialSeconds > totalSeconds) totalSeconds = officialSeconds;
+            if (snap.LastPlayedUtc is { } steamLast)
+            {
+                var steamLocal = steamLast.ToLocalTime();
+                if (lastRun is null || steamLocal > lastRun) lastRun = steamLocal;
+            }
+            TwoWeekText.Text = snap.RecentMinutes > 0
+                ? SessionStore.FormatDuration(snap.RecentMinutes * 60.0)
+                : SessionStore.FormatDuration(twoWeeks);
+        }
+        else
+        {
+            TwoWeekText.Text = SessionStore.FormatDuration(twoWeeks);
+        }
+        TotalBarText.Text = SessionStore.FormatDuration(totalSeconds);
 
         // 最后运行日期（学 Steam）：今天启动过就显示“今天”
-        var lastLocal = lastUtc?.ToLocalTime();
-        var lastText = lastLocal is null
+        var lastDate = lastRun?.Date;
+        var lastText = lastDate is null
             ? "从未"
-            : lastLocal.Value.Date == todayDate ? "今天" : lastLocal.Value.ToString("yyyy-MM-dd");
+            : lastDate == todayDate ? "今天" : lastDate.Value.ToString("yyyy-MM-dd");
         LastRunText.Text = lastText;
 
         DailyGrid.ItemsSource = _store.GetDailyPlay(_appKey, 60);

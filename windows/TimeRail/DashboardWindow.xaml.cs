@@ -42,7 +42,7 @@ public partial class DashboardWindow : Window
 
     private void LoadStats()
     {
-        _all = _store.GetStats(null);
+        _all = _store.GetStats();
         CountText.Text = $"全部 ({_all.Count})";
         LoadCategoryChips();
         ApplyFilter();
