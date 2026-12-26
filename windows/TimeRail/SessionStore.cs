@@ -242,7 +242,7 @@ public sealed class SessionStore
                 r.GetString(0),
                 FormatDuration(total),
                 last == DateTime.MinValue ? "-" : last.ToString("MM-dd HH:mm"),
-                LoadCover(cover) ?? SteamArt.Load(r.GetString(3), hero: false) ?? LoadFileIcon(exe),
+                LoadCover(cover) ?? SteamArt.Icon(r.GetString(3)) ?? SteamArt.Load(r.GetString(3), hero: false) ?? LoadFileIcon(exe),
                 r.GetInt64(5) != 0,
                 total);
             result[row.AppKey] = row;
@@ -281,7 +281,7 @@ public sealed class SessionStore
                         r.GetString(1),
                         FormatDuration(seconds),
                         lastPlayed == DateTime.MinValue ? "-" : lastPlayed.ToString("yyyy-MM-dd"),
-                        LoadCover(cover) ?? SteamArt.Load(key, hero: false),
+                        LoadCover(cover) ?? SteamArt.Icon(key) ?? SteamArt.Load(key, hero: false),
                         fav,
                         seconds);
                 }
