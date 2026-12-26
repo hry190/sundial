@@ -291,7 +291,46 @@ public sealed class SessionStore
                 return 0;
             });
 
+        // 手动添加的条目（暂无会话与官方数据：仍显示在列表，运行后开始累计）
+        con.Query(
+            "SELECT app_key, name, exe_path, cover_path, COALESCE(is_favorite, 0), COALESCE(is_hidden, 0) " +
+            "FROM apps WHERE exe_path IS NOT NULL",
+            r =>
+            {
+                var key = r.GetString(0);
+                if (r.GetInt64(5) != 0 || result.ContainsKey(key)) return 0;
+                var exe = r.GetString(2);
+                var cover = r.IsDBNull(3) ? null : r.GetString(3);
+                result[key] = new StatRow(
+                    key,
+                    r.GetString(1),
+                    FormatDuration(0),
+                    "-",
+                    LoadCover(cover) ?? LoadFileIcon(exe),
+                    r.GetInt64(4) != 0,
+                    0);
+                return 0;
+            });
+
         return result.Values.OrderByDescending(r => r.SortSeconds).ToList();
+    }
+
+    /// <summary>手动添加游戏：建立（或更新）应用条目；之后运行该 exe 会按 exe_path 锚定到这条记录。</summary>
+    public void AddManualApp(string appKey, string name, string exePath)
+    {
+        using var con = Open();
+        con.Execute(
+            """
+            INSERT INTO apps(app_key, name, exe_path, source, updated_utc)
+            VALUES($k, $n, $e, 'manual', $u)
+            ON CONFLICT(app_key) DO UPDATE SET
+                name = excluded.name,
+                exe_path = excluded.exe_path,
+                source = 'manual',
+                is_hidden = 0,
+                updated_utc = excluded.updated_utc
+            """,
+            new() { ["$k"] = appKey, ["$n"] = name, ["$e"] = exePath, ["$u"] = DateTime.UtcNow.ToString("O") });
     }
 
     // ---------- 平台官方时长快照（L1，Steam 等，支持多账户） ----------

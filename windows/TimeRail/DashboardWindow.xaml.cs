@@ -261,6 +261,39 @@ public partial class DashboardWindow : Window
         LoadStats(); // 同步 Steam 等设置变更后立即刷新列表
     }
 
+    /// <summary>手动添加游戏：选 exe → 读文件版本信息作默认名 → 确认 → 进列表。</summary>
+    private void AddGame_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择游戏程序",
+            Filter = "程序|*.exe",
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        var exe = dlg.FileName;
+
+        var defaultName = Path.GetFileNameWithoutExtension(exe);
+        try
+        {
+            var vi = System.Diagnostics.FileVersionInfo.GetVersionInfo(exe);
+            if (!string.IsNullOrWhiteSpace(vi.FileDescription)) defaultName = vi.FileDescription.Trim();
+            else if (!string.IsNullOrWhiteSpace(vi.ProductName)) defaultName = vi.ProductName.Trim();
+        }
+        catch
+        {
+            // 读不到版本信息就用文件名
+        }
+
+        var name = InputDialog.Show(this, "添加游戏", "游戏名称（可自定义，之后也能改）：", defaultName);
+        if (string.IsNullOrWhiteSpace(name)) return;
+
+        var key = _store.FindKeyByExePath(exe) ?? AppKeys.FromExePath(exe);
+        _store.AddManualApp(key, name.Trim(), exe);
+        LoadStats();
+        if (_all.FirstOrDefault(r => r.AppKey == key) is { } added)
+            GameList.SelectedItem = added; // 若被搜索/分类过滤掉则不会选中，属正常
+    }
+
     private void LoadStats()
     {
         _all = _store.GetStats();
