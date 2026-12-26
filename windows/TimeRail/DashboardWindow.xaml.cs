@@ -1,6 +1,8 @@
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace TimeRail;
@@ -17,7 +19,213 @@ public partial class DashboardWindow : Window
         InitializeComponent();
         _store = store;
         DarkTitle.Enable(this);
+        // 右键菜单：先用空菜单占位，ContextMenuOpening 时按选中项动态构建（学 Steam 库右键）
+        GameList.ContextMenu = new ContextMenu();
+        GameList.ContextMenuOpening += GameList_ContextMenuOpening;
+        GameList.PreviewMouseRightButtonDown += GameList_PreviewMouseRightButtonDown;
         Loaded += (_, _) => LoadStats();
+    }
+
+    // ---------- 侧栏右键菜单（学 Steam 库） ----------
+
+    private void GameList_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        // 右键时先选中鼠标下的条目（Steam 同款行为）
+        if (ItemsControl.ContainerFromElement(GameList, (DependencyObject)e.OriginalSource) is ListBoxItem item)
+            GameList.SelectedItem = item.DataContext;
+    }
+
+    private void GameList_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (GameList.SelectedItem is StatRow row)
+            GameList.ContextMenu = BuildItemMenu(row);
+        else
+            e.Handled = true;
+    }
+
+    private ContextMenu BuildItemMenu(StatRow row)
+    {
+        var key = row.AppKey;
+        var info = _store.GetAppInfo(key);
+        var exePath = info?.ExePath;
+        var isSteam = key.StartsWith("steam:", StringComparison.Ordinal);
+        var menu = new ContextMenu();
+
+        // 开始（对应 Steam 菜单顶部的“安装/游玩”）
+        var start = new MenuItem
+        {
+            Header = "开始",
+            FontWeight = FontWeights.SemiBold,
+            IsEnabled = isSteam || (!string.IsNullOrEmpty(exePath) && File.Exists(exePath)),
+        };
+        start.Click += (_, _) => LaunchFromMenu(key, exePath);
+        menu.Items.Add(start);
+
+        // 收藏
+        var fav = new MenuItem { Header = row.IsFavorite ? "从收藏夹移除" : "添加至收藏夹" };
+        fav.Click += (_, _) =>
+        {
+            _store.SetFavorite(key, !row.IsFavorite);
+            LoadStats();
+            Detail.Refresh();
+        };
+        menu.Items.Add(fav);
+
+        // 添加至 ›（自定义分类，带勾选）
+        var addTo = new MenuItem { Header = "添加至" };
+        var categories = _store.GetCategories();
+        if (categories.Count == 0)
+        {
+            addTo.Items.Add(new MenuItem { Header = "（尚无分类，可在左侧新建）", IsEnabled = false });
+        }
+        var memberIds = new HashSet<long>(_store.GetAppCategoryIds(key));
+        foreach (var c in categories)
+        {
+            var item = new MenuItem
+            {
+                Header = c.Name,
+                IsCheckable = true,
+                IsChecked = memberIds.Contains(c.Id),
+            };
+            var cid = c.Id;
+            item.Click += (_, _) =>
+            {
+                var current = new HashSet<long>(_store.GetAppCategoryIds(key));
+                if (!current.Remove(cid)) current.Add(cid);
+                _store.SetAppCategories(key, current.ToList());
+                LoadStats();
+            };
+            addTo.Items.Add(item);
+        }
+        menu.Items.Add(addTo);
+
+        // 管理 ›
+        var manage = new MenuItem { Header = "管理" };
+        var openDir = new MenuItem
+        {
+            Header = "打开安装目录",
+            IsEnabled = !string.IsNullOrEmpty(exePath) && File.Exists(exePath),
+        };
+        openDir.Click += (_, _) =>
+        {
+            try
+            {
+                System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{exePath}\"");
+            }
+            catch
+            {
+                // 忽略
+            }
+        };
+        manage.Items.Add(openDir);
+
+        var rename = new MenuItem { Header = "重命名" };
+        rename.Click += (_, _) =>
+        {
+            var current = _store.GetAppInfo(key)?.Name ?? key;
+            var name = InputDialog.Show(this, "重命名", "新的名称：", current);
+            if (string.IsNullOrWhiteSpace(name) || name == current) return;
+            _store.RenameApp(key, name);
+            LoadStats();
+            Detail.Refresh();
+        };
+        manage.Items.Add(rename);
+
+        var changeCover = new MenuItem { Header = "更换封面图片" };
+        changeCover.Click += (_, _) => PickCoverFor(key);
+        manage.Items.Add(changeCover);
+
+        var clearCover = new MenuItem
+        {
+            Header = "清除自定义封面",
+            IsEnabled = !string.IsNullOrEmpty(info?.CoverPath),
+        };
+        clearCover.Click += (_, _) =>
+        {
+            var current = _store.GetAppInfo(key);
+            if (current?.CoverPath is string path && File.Exists(path))
+            {
+                try { File.Delete(path); } catch { /* 尽力而为 */ }
+            }
+            _store.SetCover(key, null);
+            LoadStats();
+            Detail.Refresh();
+        };
+        manage.Items.Add(clearCover);
+        menu.Items.Add(manage);
+
+        menu.Items.Add(new Separator());
+
+        // 属性…（分类勾选对话框）
+        var props = new MenuItem { Header = "属性..." };
+        props.Click += (_, _) =>
+        {
+            if (EditInfoDialog.Show(this, _store, key))
+            {
+                LoadStats();
+                Detail.Refresh();
+            }
+        };
+        menu.Items.Add(props);
+
+        return menu;
+    }
+
+    private void LaunchFromMenu(string appKey, string? exePath)
+    {
+        try
+        {
+            if (appKey.StartsWith("steam:", StringComparison.Ordinal))
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = $"steam://rungameid/{appKey[6..]}",
+                    UseShellExecute = true,
+                });
+                return;
+            }
+            if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = exePath,
+                    WorkingDirectory = Path.GetDirectoryName(exePath) ?? "",
+                    UseShellExecute = true,
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "启动失败：" + ex.Message, "时轨 TimeRail",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void PickCoverFor(string appKey)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择封面图片",
+            Filter = "图片文件|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif",
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            Directory.CreateDirectory(SessionStore.CoversDir);
+            var ext = Path.GetExtension(dlg.FileName).ToLowerInvariant();
+            var hash = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(
+                System.Text.Encoding.UTF8.GetBytes(appKey)));
+            var dest = Path.Combine(SessionStore.CoversDir, hash + ext);
+            File.Copy(dlg.FileName, dest, overwrite: true);
+            _store.SetCover(appKey, dest);
+            LoadStats();
+            Detail.Refresh();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "封面更新失败：" + ex.Message, "时轨 TimeRail",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)

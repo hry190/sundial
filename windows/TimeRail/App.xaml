@@ -25,14 +25,44 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="MenuItem">
-                            <Border x:Name="bd" Padding="14,7" Background="Transparent"
-                                    SnapsToDevicePixels="True">
-                                <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
-                            </Border>
+                            <Grid>
+                                <Border x:Name="bd" Padding="12,7" Background="Transparent"
+                                        SnapsToDevicePixels="True">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="16" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="check" Grid.Column="0" Text="✓" Foreground="#1A9FFF"
+                                                   FontSize="12" VerticalAlignment="Center" Visibility="Collapsed" />
+                                        <ContentPresenter Grid.Column="1" ContentSource="Header"
+                                                          VerticalAlignment="Center" />
+                                        <TextBlock x:Name="arrow" Grid.Column="2" Text="›" Foreground="#8B929A"
+                                                   FontSize="14" Margin="20,0,0,-2" VerticalAlignment="Center"
+                                                   Visibility="Collapsed" />
+                                    </Grid>
+                                </Border>
+                                <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="-2"
+                                       IsOpen="{TemplateBinding IsSubmenuOpen}" AllowsTransparency="True"
+                                       Focusable="False" PopupAnimation="None">
+                                    <Border Background="#1A2029" BorderBrush="#3D4450" BorderThickness="1"
+                                            Padding="4" Margin="0,0,8,8">
+                                        <StackPanel IsItemsHost="True"
+                                                    KeyboardNavigation.DirectionalNavigation="Cycle" />
+                                    </Border>
+                                </Popup>
+                            </Grid>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsHighlighted" Value="True">
                                     <Setter TargetName="bd" Property="Background" Value="#3D4450" />
                                     <Setter Property="Foreground" Value="#FFFFFF" />
+                                </Trigger>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="check" Property="Visibility" Value="Visible" />
+                                </Trigger>
+                                <Trigger Property="HasItems" Value="True">
+                                    <Setter TargetName="arrow" Property="Visibility" Value="Visible" />
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
                                     <Setter Property="Foreground" Value="#5A6470" />

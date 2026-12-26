@@ -29,6 +29,12 @@ public partial class GameDetailPanel : UserControl
 
     public string? CurrentKey => _appKey;
 
+    /// <summary>重新加载当前显示的数据（外部菜单修改封面/名称后调用）。</summary>
+    public void Refresh()
+    {
+        if (_store is not null && _appKey is not null) Load();
+    }
+
     public void ShowEmpty()
     {
         _appKey = null;
