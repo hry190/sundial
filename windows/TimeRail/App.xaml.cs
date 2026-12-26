@@ -48,6 +48,8 @@ public partial class App : Application
 
         // 系统关机/注销时把当前会话落库
         SystemEvents.SessionEnding += (_, _) => _tracker.Dispose();
+        // 系统挂起（睡眠/休眠）时切断会话，唤醒后自动开新会话，睡眠时间不计入（P0-2）
+        SystemEvents.PowerModeChanged += (_, e) => _tracker.OnPowerEvent(e.Mode == PowerModes.Suspend);
 
         InitTray();
 

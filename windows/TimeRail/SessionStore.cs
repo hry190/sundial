@@ -32,6 +32,7 @@ public sealed class SessionStore
         using var con = Open();
         con.Execute("PRAGMA journal_mode=WAL;");
         EnsureSchema(con);
+        MigrateLegacyPathKeys(con); // v0.1 早期数据用的 exe 全路径 key，迁移到稳定 key（P0-4）
     }
 
     private SqliteConnection Open()
@@ -70,6 +71,35 @@ public sealed class SessionStore
             con.Execute("ALTER TABLE apps ADD COLUMN alias TEXT");
         if (!HasColumn(con, "apps", "cover_path"))
             con.Execute("ALTER TABLE apps ADD COLUMN cover_path TEXT");
+        if (!HasColumn(con, "apps", "exe_path"))
+            con.Execute("ALTER TABLE apps ADD COLUMN exe_path TEXT");
+        if (!HasColumn(con, "sessions", "anomaly"))
+            con.Execute("ALTER TABLE sessions ADD COLUMN anomaly INTEGER NOT NULL DEFAULT 0");
+    }
+
+    /// <summary>
+    /// 把 v0.1 早期 "exe:&lt;完整路径&gt;" 形式的 app_key 迁移为稳定键 proc:&lt;进程名&gt;:&lt;大小&gt;（P0-4）。
+    /// </summary>
+    private static void MigrateLegacyPathKeys(SqliteConnection con)
+    {
+        var rows = con.Query(
+            "SELECT DISTINCT app_key, exe_path FROM sessions WHERE app_key LIKE 'exe:%' AND exe_path IS NOT NULL",
+            r => (OldKey: r.GetString(0), Path: r.GetString(1)));
+
+        foreach (var (oldKey, path) in rows)
+        {
+            var newKey = AppKeys.FromExePath(path);
+            if (newKey == oldKey) continue;
+
+            con.Execute("UPDATE sessions SET app_key = $n WHERE app_key = $o",
+                new() { ["$n"] = newKey, ["$o"] = oldKey });
+            // 主键可能已存在同键行（覆盖封面/别名那行），IGNORE 保留既有行，稍后清理孤儿
+            con.Execute("UPDATE OR IGNORE apps SET app_key = $n, updated_utc = $u WHERE app_key = $o",
+                new() { ["$n"] = newKey, ["$u"] = DateTime.UtcNow.ToString("O"), ["$o"] = oldKey });
+            con.Execute(
+                "DELETE FROM apps WHERE app_key = $o AND NOT EXISTS (SELECT 1 FROM sessions WHERE app_key = $o)",
+                new() { ["$o"] = oldKey });
+        }
     }
 
     private static bool HasColumn(SqliteConnection con, string table, string column)
@@ -80,23 +110,29 @@ public sealed class SessionStore
         return rows.Count > 0 && rows[0] > 0;
     }
 
-    public void UpsertApp(string appKey, string name)
+    public void UpsertApp(string appKey, string name, string? exePath = null)
     {
         using var con = Open();
         con.Execute(
-            "INSERT INTO apps(app_key, name, updated_utc) VALUES($k, $n, $u) " +
-            "ON CONFLICT(app_key) DO UPDATE SET updated_utc = excluded.updated_utc",
-            new() { ["$k"] = appKey, ["$n"] = name, ["$u"] = DateTime.UtcNow.ToString("O") });
+            "INSERT INTO apps(app_key, name, exe_path, updated_utc) VALUES($k, $n, $e, $u) " +
+            "ON CONFLICT(app_key) DO UPDATE SET updated_utc = excluded.updated_utc, " +
+            "exe_path = COALESCE($e, exe_path)",
+            new() { ["$k"] = appKey, ["$n"] = name, ["$e"] = (object?)exePath ?? DBNull.Value, ["$u"] = DateTime.UtcNow.ToString("O") });
     }
 
     public void UpsertSession(ActiveSession s, DateTime endUtc)
     {
+        // 系统时间被手动改动/时区跳变的兜底校验（P0-2）
+        if (endUtc < s.StartUtc) endUtc = s.StartUtc;
+        // 超长且无空闲切分的会话标记为异常，展示层可过滤（P0-2）
+        var anomaly = (endUtc - s.StartUtc).TotalHours > 4 && s.IdleSeconds == 0 ? 1 : 0;
+
         using var con = Open();
         con.Execute(
             """
             INSERT OR REPLACE INTO sessions(id, app_key, exe_path, window_title, start_utc, end_utc,
-                                            active_seconds, idle_seconds, schema_version)
-            VALUES($id, $app, $exe, $title, $start, $end, $act, $idle, 1)
+                                            active_seconds, idle_seconds, anomaly, schema_version)
+            VALUES($id, $app, $exe, $title, $start, $end, $act, $idle, $anomaly, 1)
             """,
             new()
             {
@@ -108,6 +144,7 @@ public sealed class SessionStore
                 ["$end"] = endUtc.ToString("O"),
                 ["$act"] = s.ActiveSeconds,
                 ["$idle"] = s.IdleSeconds,
+                ["$anomaly"] = anomaly,
             });
     }
 

@@ -34,8 +34,10 @@ internal sealed class TrackerService : IDisposable
 
     // 自身进程的 app_key：前台是 TimeRail 自己时不记录
     private readonly string? _selfKey = Environment.ProcessPath is string p
-        ? "exe:" + p.ToLowerInvariant()
+        ? AppKeys.FromExePath(p)
         : null;
+
+    private readonly object _gate = new();
 
     public TrackerService(SessionStore store) => _store = store;
 
@@ -77,7 +79,35 @@ internal sealed class TrackerService : IDisposable
         }
     }
 
+    /// <summary>
+    /// 电源事件（PLAN-REVIEW P0-2）：系统挂起时立即切断当前会话，
+    /// 唤醒后下一次 Tick 因心跳间隔超阈值自动开新会话，睡眠时间不计入时长。
+    /// </summary>
+    public void OnPowerEvent(bool suspending)
+    {
+        lock (_gate)
+        {
+            if (!suspending) return;
+            try
+            {
+                FinalizeCurrent(DateTime.UtcNow);
+            }
+            catch
+            {
+                // 挂起前收尾尽力而为
+            }
+        }
+    }
+
     private void Tick()
+    {
+        lock (_gate)
+        {
+            TickCore();
+        }
+    }
+
+    private void TickCore()
     {
         var nowUtc = DateTime.UtcNow;
         var gap = _lastTickUtc == DateTime.MinValue ? TimeSpan.Zero : nowUtc - _lastTickUtc;
@@ -85,7 +115,7 @@ internal sealed class TrackerService : IDisposable
         var idle = NativeMethods.GetIdleTime();
         var exePath = NativeMethods.GetForegroundWindowImagePath();
         var title = NativeMethods.GetForegroundWindowTitle();
-        var appKey = exePath is null ? "title:" + title : "exe:" + exePath.ToLowerInvariant();
+        var appKey = exePath is null ? "title:" + title : AppKeys.FromExePath(exePath);
         var isSelf = _selfKey is not null && appKey == _selfKey;
         var isIdle = idle >= _idleThreshold;
 
@@ -112,7 +142,7 @@ internal sealed class TrackerService : IDisposable
         {
             FinalizeCurrent(nowUtc);
             _current = new ActiveSession(Guid.NewGuid().ToString("N"), appKey, exePath ?? "", title, nowUtc, 1, 0);
-            _store.UpsertApp(appKey, DisplayName(appKey, exePath, title));
+            _store.UpsertApp(appKey, DisplayName(appKey, exePath, title), exePath);
             _store.UpsertSession(_current, nowUtc);
             _ticksSinceFlush = 0;
         }

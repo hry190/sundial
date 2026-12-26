@@ -2,7 +2,7 @@
 
 > 一句话：一个**本地优先、完全免费**的开源游戏时长工具 —— Windows + Android 双端，**三层时长数据**：① 平台官方数据（Steam 等免费接口直接读取，天然跨设备）；② 本地自测会话（覆盖一切程序和没有官方数据的平台，双端自动同步）；③ 手动导入/修正。能**主动发现新游戏**（Steam / Epic / 独立 exe / 安卓 APK），也支持**手动添加 exe/目录规则、改名、库内搜索**兜底，最终开源到 GitHub。
 
-- 状态：规划阶段 v3（v2：平台官方时长数据源；v3：定名 TimeRail，并入手动管理与自定义分类需求）
+- 状态：规划阶段 v3（v2：平台官方时长数据源；v3：定名 TimeRail，并入手动管理与自定义分类需求）。**另见 `docs/PLAN-REVIEW.md`（外部评审，效力等同本文档，冲突处以评审为准）——其中 P0-2（睡眠/时钟兜底）与 P0-4（稳定 app_key）已在 Windows 端落地，M4/M5 顺序已按评审 P1-1 对调。**
 - 日期：2026-12-26
 - 目标平台：Windows 10/11（x64）、Android 8.0+（API 26+）
 - 成本约束：**总预算 ¥0**，不依赖任何付费云服务
@@ -111,6 +111,7 @@ flowchart LR
 - **提权进程兜底**：管理员权限运行的游戏会拒绝读取进程路径 → 退化为"窗口标题匹配已知游戏库"，并在设置里提供可选的"管理员模式运行"开关（文档说明原因）。
 - **UWP / Game Pass 游戏**：`ApplicationFrameHost` 承载的窗口用 `GetApplicationUserModelId` 解析包名（排在 M2+）。
 - **可靠性**：单实例锁、开机自启（注册表 Run 键）、会话每 10 秒落盘 + 前台切换时落盘，崩溃最多丢 10 秒数据。
+- **睡眠/时钟兜底**（评审 P0-2，已实现）：监听 `PowerModeChanged`，系统挂起时切断会话、唤醒后开新会话（睡眠不计时长）；落盘校验 `end >= start` 防 clock 跳变；超 4 小时且无空闲切分的会话标记 `anomaly` 供展示层过滤。
 
 ### 4.3 游戏发现模块（R2/R3）
 
@@ -241,8 +242,10 @@ PlatformSnapshot(platform, app_key, total_minutes, recent_minutes,
 SyncCursor(device_id, peer_id, transport, cursor)
 ```
 
-- `app_key` 规范化：Windows = 规范化 exe 路径哈希；Android = 包名。App 记录**按设备**各自维护，展示层再按名称归组（跨设备手动关联，v1 不自动合并）。
+- `app_key` 规范化（评审 P0-4，已实现）：有平台归属用 `steam:<appid>` / `gog:<id>`；独立程序用 `proc:<小写进程名>:<文件大小>`，完整 exe 路径存 `apps.exe_path` 普通字段供重映射；UWP 预留 `uwp:<package_family_name>` 命名空间；Android = 包名。App 记录**按设备**各自维护，展示层再按名称归组（跨设备手动关联，v1 不自动合并）。
 - `platform_ref` 是自测数据与平台官方数据（L1↔L2）的对齐键。
+- 同步的 Session 事件**自包含**（评审 P0-1）：冗余携带 `app_key` + 展示名快照 + `platform_ref`，接收方无对应 App 记录时以 `source=synced` 建占位行，避免引用悬空。
+- 数据保留与聚合（评审 P1-3，M4 前落地）：建每日每应用聚合表供仪表盘/趋势优先查询；明细 Session 保留期可配置（默认 6 个月），过期明细压缩为聚合行，总时长不丢。
 - `WatchRule` 仅本设备生效（路径是设备本地的）；改名/别名等编辑作用于本设备条目；**分类定义与归属参与同步**（LWW 合并，见 §4.4）；跨设备同一游戏自动合并仍排 v1.x。
 - 同步的基本单位是 **Session 事件日志**（source=measured/imported），UUID 幂等 → 重复收到同一条直接忽略；**PlatformSnapshot 不参与同步**（各端自行拉取，避免同步流变大、密钥误入）。
 
@@ -297,8 +300,9 @@ SyncCursor(device_id, peer_id, transport, cursor)
 | **M1 Windows MVP** | 前台采集、空闲切分、SQLite、托盘常驻、日/周统计、开机自启 | 连续运行 48h 内存稳定；重启后数据完整 | 1–2 周 |
 | **M2 游戏发现 + Steam 时长接入** | Steam/Epic/GOG 发现、通用安装检测、归类确认流、封面图；手动添加 exe/目录规则、编辑（改名/分类/别名）、库内搜索、**自定义分类（自建类名/多选归属/按分类统计）**；**Steam Web API 官方时长（key 配置、加密存储、6h 缓存刷新）** | 装一个 Steam 游戏 + 一个独立 exe 游戏均自动入库并计时；手动添加一个未识别的 exe 游戏并改名后，运行即正确计时；新建分类并归入两个游戏后，按分类统计正确；App 显示的 Steam 总时长与 Steam 客户端一致（取整差异内） | ~1.5 周 |
 | **M3 Android MVP** | UsageStats 采集、权限引导、游戏标注、国产 ROM 引导页 | 与系统"数字健康"对比误差 < 5% | 1–2 周 |
-| **M4 局域网同步** | UDP 发现、配对加密、增量同步 | 手机与 PC 同 Wi-Fi 自动同步；杀进程重开不丢不重 | ~1 周 |
-| **M5 WebDAV + GOG Galaxy + 导出** | WebDAV 适配器、GOG `galaxy-2.0.db` 读取（多平台聚合时长）、CSV/JSON 导入导出 | 两台设备经坚果云同步成功且文件已加密；Galaxy 数据能读出并显示 | ~1 周 |
+| **M4 WebDAV 同步**（评审 P1-1 先做：无发现无监听，工作量小） | WebDAV 适配器（AES-GCM 加密、月度文件布局）、CSV/JSON 导入导出 | 两台设备经坚果云同步成功且文件已加密 | ~1 周 |
+| **M5 局域网直连**（评审 P0-3：Android 只发起不监听；手动填 IP 兜底） | UDP 发现（Android 需 MulticastLock）、配对加密、增量同步 | 同 Wi-Fi 下手机 15 分钟内完成同步；模拟 AP 隔离时手动填 IP 仍可同步 | ~1 周 |
+| **M5b GOG Galaxy 读取**（可选件；评审 P2：独立封装、失败静默降级） | 只读 `galaxy-2.0.db`（多平台聚合时长） | Galaxy 数据能读出并显示 | ~0.5 周 |
 | **M6 发布打磨** | 图表/热力图、L1+L2 合并展示完善、双语文档、Release（安装包 + APK） | GitHub Releases 提供 exe 与 apk；有使用截图/GIF | ~1 周 |
 | v1.x | 跨设备同一游戏自动合并；Windows SRUM 历史使用恢复调研（实验性）；若 Epic 推官方接口再评估 | 按社区反馈排期 | — |
 | v2 | Xbox / PSN 接入调研 | — | — |
