@@ -25,7 +25,7 @@ public partial class DashboardWindow : Window
 
     private void RangeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (StatsGrid is null) return; // XAML 解析期间触发，控件尚未就绪
+        if (GameList is null) return; // XAML 解析期间触发，控件尚未就绪
         Refresh();
     }
 
@@ -39,6 +39,16 @@ public partial class DashboardWindow : Window
 
     private void Refresh()
     {
-        StatsGrid.ItemsSource = _store.GetStats(SelectedDays);
+        GameList.ItemsSource = _store.GetStats(SelectedDays);
+    }
+
+    private void GameList_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (GameList.SelectedItem is StatRow row)
+        {
+            var detail = new GameDetailWindow(_store, row.AppKey, Refresh);
+            detail.Show();
+            detail.Activate();
+        }
     }
 }

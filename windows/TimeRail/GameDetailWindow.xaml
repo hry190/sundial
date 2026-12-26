@@ -1,0 +1,86 @@
+<Window x:Class="TimeRail.GameDetailWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="详情 - 时轨 TimeRail"
+        Width="880" Height="680"
+        WindowStartupLocation="CenterScreen"
+        Background="#1B2838">
+    <DockPanel>
+        <!-- 顶部：封面横幅 + 基本信息 -->
+        <Grid DockPanel.Dock="Top" Margin="16,16,16,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="340" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Height="150" CornerRadius="6" Background="#2A475E" ClipToBounds="True">
+                <Grid>
+                    <TextBlock x:Name="CoverPlaceholder" Foreground="#C6D4DF" FontSize="14"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               TextAlignment="Center" TextWrapping="Wrap" Margin="16" />
+                    <Image x:Name="CoverImage" Stretch="UniformToFill" />
+                </Grid>
+            </Border>
+            <StackPanel Grid.Column="1" Margin="20,0,0,0">
+                <TextBlock x:Name="NameText" FontSize="26" FontWeight="Bold" Foreground="White"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="AliasText" Foreground="#8F98A0" Margin="0,4,0,14" />
+                <StackPanel Orientation="Horizontal">
+                    <StackPanel Margin="0,0,36,0">
+                        <TextBlock Text="总时长" Foreground="#8F98A0" FontSize="12" />
+                        <TextBlock x:Name="TotalText" Foreground="#C6D4DF" FontSize="22" FontWeight="SemiBold" Margin="0,2,0,0" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,36,0">
+                        <TextBlock Text="今天" Foreground="#8F98A0" FontSize="12" />
+                        <TextBlock x:Name="TodayText" Foreground="#C6D4DF" FontSize="22" FontWeight="SemiBold" Margin="0,2,0,0" />
+                    </StackPanel>
+                    <StackPanel>
+                        <TextBlock Text="过去两周" Foreground="#8F98A0" FontSize="12" />
+                        <TextBlock x:Name="TwoWeekText" Foreground="#C6D4DF" FontSize="22" FontWeight="SemiBold" Margin="0,2,0,0" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+
+        <!-- 自定义区：改名 / 别名 / 游戏标记 / 封面 -->
+        <Border DockPanel.Dock="Top" Margin="16,8,16,8" Padding="12" CornerRadius="6" Background="#16202D">
+            <StackPanel>
+                <TextBlock Text="自定义" Foreground="#66C0F4" FontWeight="SemiBold" Margin="0,0,0,10" />
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="名称" Foreground="#C6D4DF" VerticalAlignment="Center" />
+                    <TextBox x:Name="NameBox" Width="220" Margin="8,0,18,0" VerticalContentAlignment="Center" />
+                    <TextBlock Text="别名" Foreground="#C6D4DF" VerticalAlignment="Center" />
+                    <TextBox x:Name="AliasBox" Width="160" Margin="8,0,18,0" VerticalContentAlignment="Center" />
+                    <CheckBox x:Name="GameCheck" Content="是游戏" Foreground="#C6D4DF"
+                              VerticalAlignment="Center" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                    <Button x:Name="SaveButton" Content="保存修改" Width="110" Height="28"
+                            Click="Save_Click" />
+                    <Button x:Name="CoverButton" Content="更换封面图片" Width="120" Height="28"
+                            Margin="12,0,0,0" Click="Cover_Click" />
+                    <TextBlock x:Name="HintText" Foreground="#8F98A0" VerticalAlignment="Center" Margin="14,0,0,0" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- 按天游玩记录 -->
+        <Grid Margin="16,4,16,16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <TextBlock Grid.Row="0" Text="最近游玩（按天）" Foreground="#66C0F4" FontWeight="SemiBold"
+                       Margin="0,0,0,8" />
+            <DataGrid Grid.Row="1" x:Name="DailyGrid"
+                      Background="#16202D" Foreground="#C6D4DF"
+                      AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                      HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeaderWidth="0"
+                      HorizontalContentAlignment="Stretch">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="日期" Binding="{Binding DateText}" Width="260" />
+                    <DataGridTextColumn Header="时长" Binding="{Binding DurationText}" Width="220" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </Grid>
+    </DockPanel>
+</Window>

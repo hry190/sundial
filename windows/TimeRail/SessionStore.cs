@@ -1,5 +1,8 @@
 using System.IO;
+using System.Linq;
 using System.Text;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Microsoft.Data.Sqlite;
 
 namespace TimeRail;
@@ -10,6 +13,10 @@ namespace TimeRail;
 /// </summary>
 public sealed class SessionStore
 {
+    /// <summary>用户上传封面的存放目录。</summary>
+    public static readonly string CoversDir = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TimeRail", "covers");
+
     private readonly string _connectionString;
 
     public SessionStore(string dbPath)
@@ -57,6 +64,20 @@ public sealed class SessionStore
             CREATE INDEX IF NOT EXISTS idx_sessions_app ON sessions(app_key);
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
             """);
+
+        // 轻量迁移：为旧库补充新增列（列名是代码内置常量，可安全拼接）
+        if (!HasColumn(con, "apps", "alias"))
+            con.Execute("ALTER TABLE apps ADD COLUMN alias TEXT");
+        if (!HasColumn(con, "apps", "cover_path"))
+            con.Execute("ALTER TABLE apps ADD COLUMN cover_path TEXT");
+    }
+
+    private static bool HasColumn(SqliteConnection con, string table, string column)
+    {
+        var rows = con.Query(
+            $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = '{column}'",
+            r => r.GetInt64(0));
+        return rows.Count > 0 && rows[0] > 0;
     }
 
     public void UpsertApp(string appKey, string name)
@@ -90,6 +111,8 @@ public sealed class SessionStore
             });
     }
 
+    // ---------- 库列表 ----------
+
     public List<StatRow> GetStats(int? days)
     {
         using var con = Open();
@@ -97,7 +120,9 @@ public sealed class SessionStore
             """
             SELECT COALESCE(a.name, s.app_key) AS name,
                    SUM(s.active_seconds) AS total,
-                   MAX(s.end_utc) AS last_utc
+                   MAX(s.end_utc) AS last_utc,
+                   s.app_key AS app_key,
+                   a.cover_path AS cover
             FROM sessions s LEFT JOIN apps a ON a.app_key = s.app_key
             """);
         var args = new Dictionary<string, object?>();
@@ -113,24 +138,140 @@ public sealed class SessionStore
         {
             var total = r.GetDouble(1);
             var last = DateTime.TryParse(r.GetString(2), out var t) ? t.ToLocalTime() : DateTime.MinValue;
+            var cover = r.IsDBNull(4) ? null : r.GetString(4);
             return new StatRow(
+                r.GetString(3),
                 r.GetString(0),
                 FormatDuration(total),
-                last == DateTime.MinValue ? "-" : last.ToString("MM-dd HH:mm"));
+                last == DateTime.MinValue ? "-" : last.ToString("MM-dd HH:mm"),
+                LoadCover(cover));
         }, args);
     }
 
     /// <summary>Steam 风格：总时长按 0.1 小时粒度显示，不出现分秒。</summary>
-    private static string FormatDuration(double seconds)
+    internal static string FormatDuration(double seconds)
     {
         if (seconds <= 0) return "0 小时";
         var hours = Math.Max(0.1, Math.Round(TimeSpan.FromSeconds(seconds).TotalHours, 1, MidpointRounding.AwayFromZero));
         return $"{hours:0.0} 小时";
     }
+
+    /// <summary>从磁盘加载封面图；失败或缺失返回 null。</summary>
+    internal static ImageSource? LoadCover(string? path)
+    {
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+        try
+        {
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.UriSource = new Uri(path);
+            bmp.DecodePixelWidth = 640; // 限制解码尺寸，省内存
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    // ---------- 详情页 ----------
+
+    public AppInfo? GetAppInfo(string appKey)
+    {
+        using var con = Open();
+        var rows = con.Query(
+            "SELECT name, alias, is_game, cover_path FROM apps WHERE app_key = $k",
+            r => new AppInfo(
+                appKey,
+                r.GetString(0),
+                r.IsDBNull(1) ? null : r.GetString(1),
+                r.GetInt64(2) != 0,
+                r.IsDBNull(3) ? null : r.GetString(3)),
+            new() { ["$k"] = appKey });
+        return rows.Count > 0 ? rows[0] : null;
+    }
+
+    public List<AppSessionRow> GetAppSessions(string appKey)
+    {
+        using var con = Open();
+        return con.Query(
+            "SELECT start_utc, active_seconds FROM sessions WHERE app_key = $k ORDER BY start_utc",
+            r => new AppSessionRow(DateTime.Parse(r.GetString(0)), r.GetDouble(1)),
+            new() { ["$k"] = appKey });
+    }
+
+    /// <summary>按天聚合的游玩记录（近 N 天，倒序）。</summary>
+    public List<DailyPlayRow> GetDailyPlay(string appKey, int maxDays)
+    {
+        var byDay = new SortedDictionary<DateTime, double>();
+        foreach (var s in GetAppSessions(appKey))
+        {
+            var day = s.StartUtc.ToLocalTime().Date;
+            byDay.TryGetValue(day, out var seconds);
+            byDay[day] = seconds + s.ActiveSeconds;
+        }
+
+        return byDay
+            .OrderByDescending(kv => kv.Key)
+            .Take(maxDays)
+            .Select(kv => new DailyPlayRow(
+                kv.Key.ToString("yyyy-MM-dd dddd"),
+                FormatDuration(kv.Value)))
+            .ToList();
+    }
+
+    public void RenameApp(string appKey, string name)
+    {
+        using var con = Open();
+        con.Execute(
+            "UPDATE apps SET name = $n, source = 'manual', updated_utc = $u WHERE app_key = $k",
+            new() { ["$n"] = name, ["$u"] = DateTime.UtcNow.ToString("O"), ["$k"] = appKey });
+    }
+
+    public void SetAlias(string appKey, string? alias)
+    {
+        using var con = Open();
+        con.Execute(
+            "UPDATE apps SET alias = $a, updated_utc = $u WHERE app_key = $k",
+            new() { ["$a"] = (object?)alias ?? DBNull.Value, ["$u"] = DateTime.UtcNow.ToString("O"), ["$k"] = appKey });
+    }
+
+    public void SetIsGame(string appKey, bool isGame)
+    {
+        using var con = Open();
+        con.Execute(
+            "UPDATE apps SET is_game = $g, updated_utc = $u WHERE app_key = $k",
+            new() { ["$g"] = isGame ? 1 : 0, ["$u"] = DateTime.UtcNow.ToString("O"), ["$k"] = appKey });
+    }
+
+    public void SetCover(string appKey, string? coverPath)
+    {
+        using var con = Open();
+        con.Execute(
+            "UPDATE apps SET cover_path = $c, updated_utc = $u WHERE app_key = $k",
+            new() { ["$c"] = (object?)coverPath ?? DBNull.Value, ["$u"] = DateTime.UtcNow.ToString("O"), ["$k"] = appKey });
+    }
 }
 
 /// <summary>仪表盘一行统计数据。</summary>
-public sealed record StatRow(string Name, string DurationText, string LastUsedText);
+public sealed record StatRow(
+    string AppKey,
+    string Name,
+    string DurationText,
+    string LastUsedText,
+    ImageSource? CoverImage);
+
+/// <summary>应用元信息（详情页）。</summary>
+public sealed record AppInfo(string AppKey, string Name, string? Alias, bool IsGame, string? CoverPath);
+
+/// <summary>单个会话（详情页统计用）。</summary>
+public sealed record AppSessionRow(DateTime StartUtc, double ActiveSeconds);
+
+/// <summary>按天聚合的游玩记录。</summary>
+public sealed record DailyPlayRow(string DateText, string DurationText);
 
 internal static class SqliteExtensions
 {
