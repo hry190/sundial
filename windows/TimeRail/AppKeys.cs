@@ -39,5 +39,9 @@ internal static class ProcessMerge
     {
         ["steam.exe"] = ("proc:steam.exe", "Steam"),
         ["steamwebhelper.exe"] = ("proc:steam.exe", "Steam"),
+        // Wallpaper Engine：界面进程（wallpaperui）与主进程归入它的 Steam 条目（appid 431960）
+        ["wallpaperui.exe"] = ("steam:431960", "Wallpaper Engine"),
+        ["wallpaper64.exe"] = ("steam:431960", "Wallpaper Engine"),
+        ["wallpaper32.exe"] = ("steam:431960", "Wallpaper Engine"),
     };
 }
