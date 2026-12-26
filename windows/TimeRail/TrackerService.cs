@@ -57,6 +57,8 @@ internal sealed class TrackerService : IDisposable
 
     private string KeyForExe(string path)
     {
+        var procName = Path.GetFileName(path).ToLowerInvariant();
+        if (ProcessMerge.Map.TryGetValue(procName, out var merged)) return merged.Key;
         if (_anchorCache.TryGetValue(path, out var cached)) return cached;
         var key = _store.FindKeyByExePath(path) ?? AppKeys.FromExePath(path);
         _anchorCache[path] = key;
@@ -200,7 +202,12 @@ internal sealed class TrackerService : IDisposable
 
     private static string DisplayName(string appKey, string? exePath, string title)
     {
-        if (exePath is not null) return Path.GetFileNameWithoutExtension(exePath);
+        if (exePath is not null)
+        {
+            var procName = Path.GetFileName(exePath).ToLowerInvariant();
+            if (ProcessMerge.Map.TryGetValue(procName, out var merged)) return merged.Name;
+            return Path.GetFileNameWithoutExtension(exePath);
+        }
         return string.IsNullOrWhiteSpace(title) ? "未知程序" : title;
     }
 

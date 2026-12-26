@@ -27,3 +27,17 @@ internal static class AppKeys
         return $"proc:{name}:{size}";
     }
 }
+
+/// <summary>
+/// 进程归并映射：前台窗口实际属于某应用的子进程/渲染进程时，归并到宿主应用（PLAN：不要出现多条）。
+/// 例：Steam 新客户端界面由 steamwebhelper.exe（Chromium/CEF）渲染，浏览库/商店时前台窗口属于它
+/// 而不是 steam.exe；两者统一计入 "Steam" 一条记录，key 固定为 proc:steam.exe（无大小后缀）。
+/// </summary>
+internal static class ProcessMerge
+{
+    public static readonly Dictionary<string, (string Key, string Name)> Map = new(StringComparer.Ordinal)
+    {
+        ["steam.exe"] = ("proc:steam.exe", "Steam"),
+        ["steamwebhelper.exe"] = ("proc:steam.exe", "Steam"),
+    };
+}

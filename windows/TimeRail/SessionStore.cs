@@ -33,6 +33,7 @@ public sealed class SessionStore
         con.Execute("PRAGMA journal_mode=WAL;");
         EnsureSchema(con);
         MigrateLegacyPathKeys(con); // v0.1 早期数据用的 exe 全路径 key，迁移到稳定 key（P0-4）
+        MigrateProcessMerges(con);  // steamwebhelper 等子进程历史数据归并进宿主应用
     }
 
     private SqliteConnection Open()
@@ -185,6 +186,35 @@ public sealed class SessionStore
                 last == DateTime.MinValue ? "-" : last.ToString("MM-dd HH:mm"),
                 LoadCover(cover));
         }, args);
+    }
+
+    /// <summary>
+    /// 进程归并迁移：把 steamwebhelper.exe / steam.exe（带大小后缀）的历史会话与条目
+    /// 合并到统一键 proc:steam.exe（PlanMerge.Map 驱动，幂等可重复执行）。
+    /// </summary>
+    private static void MigrateProcessMerges(SqliteConnection con)
+    {
+        foreach (var (procName, (canonicalKey, canonicalName)) in ProcessMerge.Map)
+        {
+            var pattern = $"proc:{procName}:%";
+            con.Execute("UPDATE sessions SET app_key = $k WHERE app_key LIKE $p",
+                new() { ["$k"] = canonicalKey, ["$p"] = pattern });
+            con.Execute(
+                "UPDATE OR IGNORE apps SET app_key = $k, name = $n, exe_path = NULL, updated_utc = $u WHERE app_key LIKE $p",
+                new()
+                {
+                    ["$k"] = canonicalKey,
+                    ["$n"] = canonicalName,
+                    ["$u"] = DateTime.UtcNow.ToString("O"),
+                    ["$p"] = pattern,
+                });
+            con.Execute(
+                "DELETE FROM apps WHERE app_key LIKE $p AND NOT EXISTS (SELECT 1 FROM sessions WHERE app_key = apps.app_key)",
+                new() { ["$p"] = pattern });
+            // 归一化已有统一键行的名称（可能是旧的 "steam"/"steamwebhelper"）
+            con.Execute("UPDATE apps SET name = $n WHERE app_key = $k",
+                new() { ["$k"] = canonicalKey, ["$n"] = canonicalName });
+        }
     }
 
     /// <summary>Steam 风格：总时长按 0.1 小时粒度显示，不出现分秒。</summary>
