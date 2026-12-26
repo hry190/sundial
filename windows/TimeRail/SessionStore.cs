@@ -159,7 +159,8 @@ public sealed class SessionStore
                    SUM(s.active_seconds) AS total,
                    MAX(s.end_utc) AS last_utc,
                    s.app_key AS app_key,
-                   a.cover_path AS cover
+                   a.cover_path AS cover,
+                   a.alias AS alias
             FROM sessions s LEFT JOIN apps a ON a.app_key = s.app_key
             """);
         var args = new Dictionary<string, object?>();
@@ -179,6 +180,7 @@ public sealed class SessionStore
             return new StatRow(
                 r.GetString(3),
                 r.GetString(0),
+                r.IsDBNull(5) ? null : r.GetString(5),
                 FormatDuration(total),
                 last == DateTime.MinValue ? "-" : last.ToString("MM-dd HH:mm"),
                 LoadCover(cover));
@@ -307,6 +309,7 @@ public sealed class SessionStore
 public sealed record StatRow(
     string AppKey,
     string Name,
+    string? Alias,
     string DurationText,
     string LastUsedText,
     ImageSource? CoverImage);
