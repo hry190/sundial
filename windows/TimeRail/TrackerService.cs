@@ -1,0 +1,175 @@
+using System.Diagnostics;
+using System.IO;
+
+namespace TimeRail;
+
+/// <summary>一个正在累计的使用会话（不可变，字段更新用 with 表达式）。</summary>
+public sealed record ActiveSession(
+    string SessionId,
+    string AppKey,
+    string ExePath,
+    string Title,
+    DateTime StartUtc,
+    double ActiveSeconds,
+    double IdleSeconds);
+
+/// <summary>
+/// 后台轮询采集器：每秒读一次前台窗口，切换应用/空闲/跨零点/休眠恢复时切分会话，
+/// 每 10 秒落盘一次（崩溃最多丢 10 秒）。
+/// </summary>
+internal sealed class TrackerService : IDisposable
+{
+    private readonly SessionStore _store;
+    private readonly TimeSpan _idleThreshold = TimeSpan.FromMinutes(5);
+    private readonly TimeSpan _maxTickGap = TimeSpan.FromSeconds(30);
+    private const int PollMs = 1000;
+    private const int FlushEveryTicks = 10;
+
+    private Thread? _thread;
+    private CancellationTokenSource? _cts;
+    private ActiveSession? _current;
+    private DateTime _lastTickUtc = DateTime.MinValue;
+    private int _ticksSinceFlush;
+    private bool _disposed;
+
+    public TrackerService(SessionStore store) => _store = store;
+
+    public void Start()
+    {
+        _cts = new CancellationTokenSource();
+        _thread = new Thread(() => Loop(_cts.Token))
+        {
+            IsBackground = true,
+            Name = "TimeRail.Tracker",
+        };
+        _thread.Start();
+    }
+
+    private void Loop(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                Tick();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[TimeRail] tick error: {ex}");
+            }
+
+            // WaitOne 返回 true 表示收到取消信号
+            if (ct.WaitHandle.WaitOne(PollMs)) break;
+        }
+
+        try
+        {
+            FinalizeCurrent(DateTime.UtcNow);
+        }
+        catch
+        {
+            // 退出收尾尽力而为
+        }
+    }
+
+    private void Tick()
+    {
+        var nowUtc = DateTime.UtcNow;
+        var gap = _lastTickUtc == DateTime.MinValue ? TimeSpan.Zero : nowUtc - _lastTickUtc;
+
+        var idle = NativeMethods.GetIdleTime();
+        var exePath = NativeMethods.GetForegroundWindowImagePath();
+        var title = NativeMethods.GetForegroundWindowTitle();
+        var appKey = exePath is null ? "title:" + title : "exe:" + exePath.ToLowerInvariant();
+        var isIdle = idle >= _idleThreshold;
+
+        // 休眠/挂起恢复：距上次心跳过久，说明中间系统没在运行，上个会话按上次心跳时间收尾
+        if (_current is not null && gap > _maxTickGap)
+        {
+            FinalizeCurrent(_lastTickUtc);
+        }
+
+        if (isIdle)
+        {
+            _current = _current?.With(idleDelta: 1);
+        }
+        else if (_current is not null && _current.AppKey == appKey)
+        {
+            _current = _current.With(activeDelta: 1, title: title);
+        }
+        else
+        {
+            FinalizeCurrent(nowUtc);
+            _current = new ActiveSession(Guid.NewGuid().ToString("N"), appKey, exePath ?? "", title, nowUtc, 1, 0);
+            _store.UpsertApp(appKey, DisplayName(appKey, exePath, title));
+            _store.UpsertSession(_current, nowUtc);
+            _ticksSinceFlush = 0;
+        }
+
+        // 跨本地零点切分，保证按日统计准确
+        if (_current is not null && nowUtc.ToLocalTime().Date > _current.StartUtc.ToLocalTime().Date)
+        {
+            var midnightUtc = _current.StartUtc.ToLocalTime().Date.AddDays(1).ToUniversalTime();
+            _store.UpsertSession(_current, midnightUtc);
+            _current = _current.With(newSessionId: true, startUtc: midnightUtc, resetCounters: true);
+            _store.UpsertSession(_current, midnightUtc);
+            _ticksSinceFlush = 0;
+        }
+
+        _ticksSinceFlush++;
+        if (_current is not null && _ticksSinceFlush >= FlushEveryTicks)
+        {
+            _store.UpsertSession(_current, nowUtc);
+            _ticksSinceFlush = 0;
+        }
+
+        _lastTickUtc = nowUtc;
+    }
+
+    private void FinalizeCurrent(DateTime endUtc)
+    {
+        if (_current is null) return;
+        _store.UpsertSession(_current, endUtc);
+        _current = null;
+    }
+
+    private static string DisplayName(string appKey, string? exePath, string title)
+    {
+        if (exePath is not null) return Path.GetFileNameWithoutExtension(exePath);
+        return string.IsNullOrWhiteSpace(title) ? "未知程序" : title;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _cts?.Cancel();
+        try
+        {
+            _thread?.Join(3000);
+        }
+        catch
+        {
+            // 线程已退出等情况忽略
+        }
+        _cts?.Dispose();
+    }
+}
+
+internal static class ActiveSessionExtensions
+{
+    public static ActiveSession With(this ActiveSession s,
+        double? activeDelta = null,
+        double? idleDelta = null,
+        string? title = null,
+        bool newSessionId = false,
+        DateTime? startUtc = null,
+        bool resetCounters = false) => s with
+    {
+        ActiveSeconds = resetCounters ? 0 : s.ActiveSeconds + (activeDelta ?? 0),
+        IdleSeconds = resetCounters ? 0 : s.IdleSeconds + (idleDelta ?? 0),
+        Title = title ?? s.Title,
+        SessionId = newSessionId ? Guid.NewGuid().ToString("N") : s.SessionId,
+        StartUtc = startUtc ?? s.StartUtc,
+    };
+}

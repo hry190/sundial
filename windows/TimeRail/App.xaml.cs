@@ -1,0 +1,127 @@
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media.Imaging;
+using Hardcodet.Wpf.TaskbarNotification;
+using Microsoft.Win32;
+
+namespace TimeRail;
+
+public partial class App : Application
+{
+    private static readonly Mutex SingleInstance = new(false, "Local\\TimeRail.SingleInstance");
+
+    private TrackerService? _tracker;
+    private SessionStore? _store;
+    private TaskbarIcon? _tray;
+    private DashboardWindow? _dashboard;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        bool firstInstance;
+        try
+        {
+            firstInstance = SingleInstance.WaitOne(0, exitContext: false);
+        }
+        catch (AbandonedMutexException)
+        {
+            firstInstance = true;
+        }
+
+        if (!firstInstance)
+        {
+            MessageBox.Show("时轨已经在运行了（请看系统托盘图标）。", "时轨 TimeRail");
+            Shutdown();
+            return;
+        }
+
+        var dataDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "TimeRail");
+        _store = new SessionStore(Path.Combine(dataDir, "timetrail.db"));
+        _tracker = new TrackerService(_store);
+        _tracker.Start();
+
+        // 系统关机/注销时把当前会话落库
+        SystemEvents.SessionEnding += (_, _) => _tracker.Dispose();
+
+        InitTray();
+
+        if (e.Args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase)))
+        {
+            _tray?.ShowBalloonTip("时轨 TimeRail", "已在后台开始记录应用使用时长。", BalloonIcon.Info);
+        }
+        else
+        {
+            ShowDashboard();
+        }
+    }
+
+    private void InitTray()
+    {
+        _tray = new TaskbarIcon
+        {
+            ToolTipText = "时轨 TimeRail —— 正在记录",
+            IconSource = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/app.ico")),
+            ContextMenu = BuildTrayMenu(),
+        };
+        _tray.TrayMouseDoubleClick += (_, _) => ShowDashboard();
+    }
+
+    private ContextMenu BuildTrayMenu()
+    {
+        var open = new MenuItem { Header = "打开仪表盘" };
+        open.Click += (_, _) => ShowDashboard();
+
+        var autoStart = new MenuItem
+        {
+            Header = "开机自动启动",
+            IsCheckable = true,
+            IsChecked = AutoStartManager.IsEnabled(),
+        };
+        autoStart.Click += (_, _) => AutoStartManager.SetEnabled(autoStart.IsChecked);
+
+        var exit = new MenuItem { Header = "退出" };
+        exit.Click += (_, _) => ExitApp();
+
+        var menu = new ContextMenu();
+        menu.Items.Add(open);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(autoStart);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(exit);
+        return menu;
+    }
+
+    private void ShowDashboard()
+    {
+        if (_dashboard is { IsLoaded: true })
+        {
+            _dashboard.Activate();
+            return;
+        }
+
+        _dashboard = new DashboardWindow(_store!);
+        _dashboard.Closed += (_, _) => _dashboard = null;
+        _dashboard.Show();
+        _dashboard.Activate();
+    }
+
+    private void ExitApp()
+    {
+        _tray?.Dispose();
+        _tracker?.Dispose();
+        Shutdown();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _tray?.Dispose();
+        _tracker?.Dispose();
+        base.OnExit(e);
+    }
+}
