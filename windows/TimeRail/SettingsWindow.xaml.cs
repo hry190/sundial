@@ -49,6 +49,7 @@ public partial class SettingsWindow : Window
         }
 
         SteamIdBox.Text = _store.GetMeta("steam_id") ?? "";
+        SteamProxyBox.Text = _store.GetMeta("steam_proxy") ?? "";
         RefreshSteamAccounts();
 
         _loading = false;
@@ -183,11 +184,13 @@ public partial class SettingsWindow : Window
         {
             SteamSyncButton.IsEnabled = false;
             SteamStatusText.Text = "正在从 Steam 拉取官方时长…";
-            var games = await SteamService.GetOwnedGamesAsync(key, steamId);
+            var proxy = SteamProxyBox.Text.Trim();
+            var games = await SteamService.GetOwnedGamesAsync(key, steamId, proxy.Length == 0 ? null : proxy);
             _store.UpsertSteamGames(games, steamId, DateTime.UtcNow);
             _store.UpsertSteamAccount(steamId, ProtectKey(key));
             _store.SetSteamAccountSynced(steamId, DateTime.UtcNow);
             _store.SetMeta("steam_id", steamId);
+            _store.SetMeta("steam_proxy", proxy);
             SteamKeyBox.Text = "";
             var hours = games.Sum(g => g.TotalMinutes) / 60.0;
             SteamStatusText.Text = $"同步成功（{steamId}）：共 {games.Count} 款游戏，约 {hours:0.0} 小时";
