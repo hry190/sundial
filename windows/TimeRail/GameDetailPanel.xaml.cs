@@ -65,8 +65,10 @@ public partial class GameDetailPanel : UserControl
         _exePath = info?.ExePath;
         _hasCover = !string.IsNullOrEmpty(info?.CoverPath);
 
-        // 封面：Hero 通栏铺底；无图时显示深色底 + 标志文字
-        var cover = SessionStore.LoadCover(info?.CoverPath);
+        // 封面：自定义封面 > Steam 官方大图 hero > Steam header；都没有时显示深色底 + 标志文字
+        var cover = SessionStore.LoadCover(info?.CoverPath)
+                    ?? SteamArt.Load(_appKey, hero: true)
+                    ?? SteamArt.Load(_appKey, hero: false);
         HeroImage.Source = cover;
         HeroImage.Visibility = cover is null ? Visibility.Collapsed : Visibility.Visible;
 
@@ -126,6 +128,26 @@ public partial class GameDetailPanel : UserControl
 
     private void Start_Click(object sender, RoutedEventArgs e)
     {
+        // Steam 游戏：通过 Steam 协议启动（steam://rungameid/<appid>）
+        if (_appKey is not null && _appKey.StartsWith("steam:", StringComparison.Ordinal))
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = $"steam://rungameid/{_appKey[6..]}",
+                    UseShellExecute = true,
+                });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(Window.GetWindow(this)!,
+                    $"启动失败：{ex.Message}\n请确认 Steam 客户端已安装并登录。", "无法启动",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            return;
+        }
+
         if (string.IsNullOrEmpty(_exePath)) return;
 
         if (!File.Exists(_exePath))
@@ -155,9 +177,17 @@ public partial class GameDetailPanel : UserControl
         }
     }
 
-    /// <summary>程序正在运行时显示“运行中”并禁用按钮（学 Steam）。</summary>
+    /// <summary>程序正在运行时显示“运行中”并禁用按钮（学 Steam）；Steam 游戏通过协议启动，始终可点。</summary>
     private void UpdateStartButton()
     {
+        var isSteamGame = _appKey is not null && _appKey.StartsWith("steam:", StringComparison.Ordinal);
+        if (isSteamGame)
+        {
+            StartButton.IsEnabled = true;
+            StartButton.Content = "开始";
+            return;
+        }
+
         var procName = Path.GetFileNameWithoutExtension(_exePath ?? "");
         var running = false;
         if (procName.Length > 0)

@@ -242,7 +242,7 @@ public sealed class SessionStore
                 r.GetString(0),
                 FormatDuration(total),
                 last == DateTime.MinValue ? "-" : last.ToString("MM-dd HH:mm"),
-                LoadCover(cover) ?? LoadFileIcon(exe),
+                LoadCover(cover) ?? SteamArt.Load(r.GetString(3), hero: false) ?? LoadFileIcon(exe),
                 r.GetInt64(5) != 0,
                 total);
             result[row.AppKey] = row;

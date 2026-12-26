@@ -1,5 +1,7 @@
+using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
 
 namespace TimeRail;
 
@@ -89,5 +91,57 @@ public static class SteamService
             UseProxy = true,
         };
         return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) };
+    }
+
+    /// <summary>
+    /// 为 Steam 游戏下载并缓存封面（header.jpg + library_hero.jpg），已存在的跳过；
+    /// 单张失败忽略（下次同步重试）。CDN 不通时同样走已配置的代理。
+    /// </summary>
+    public static async Task EnsureCoversAsync(IEnumerable<long> appIds, string? proxyUrl)
+    {
+        Directory.CreateDirectory(SteamArt.Dir);
+        using var proxied = string.IsNullOrWhiteSpace(proxyUrl) ? null : CreateProxiedClient(proxyUrl.Trim());
+        var client = proxied ?? Direct;
+        using var gate = new SemaphoreSlim(4);
+        var tasks = new List<Task>();
+        foreach (var id in appIds)
+        {
+            var appId = id;
+            tasks.Add(Task.Run(async () =>
+            {
+                await gate.WaitAsync();
+                try
+                {
+                    await TryDownloadAsync(client,
+                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/header.jpg",
+                        SteamArt.HeaderPath(appId.ToString()));
+                    await TryDownloadAsync(client,
+                        $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/library_hero.jpg",
+                        SteamArt.HeroPath(appId.ToString()));
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            }));
+        }
+        await Task.WhenAll(tasks);
+    }
+
+    private static async Task TryDownloadAsync(HttpClient http, string url, string dest)
+    {
+        try
+        {
+            if (File.Exists(dest) && new FileInfo(dest).Length > 1000) return;
+            using var resp = await http.GetAsync(url);
+            if (!resp.IsSuccessStatusCode) return;
+            var bytes = await resp.Content.ReadAsByteArrayAsync();
+            if (bytes.Length < 1000) return;
+            await File.WriteAllBytesAsync(dest, bytes);
+        }
+        catch
+        {
+            // 单张封面失败忽略（下次同步会重试）
+        }
     }
 }

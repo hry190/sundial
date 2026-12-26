@@ -193,7 +193,11 @@ public partial class SettingsWindow : Window
             _store.SetMeta("steam_proxy", proxy);
             SteamKeyBox.Text = "";
             var hours = games.Sum(g => g.TotalMinutes) / 60.0;
-            SteamStatusText.Text = $"同步成功（{steamId}）：共 {games.Count} 款游戏，约 {hours:0.0} 小时";
+            SteamStatusText.Text = $"同步成功（{steamId}）：共 {games.Count} 款游戏，约 {hours:0.0} 小时；封面后台下载中…";
+            // 后台下载/缓存封面（header + hero），失败的忽略、下次同步重试
+            var coverProxy = proxy.Length == 0 ? null : proxy;
+            var appIds = games.Select(g => g.AppId).ToList();
+            _ = Task.Run(() => SteamService.EnsureCoversAsync(appIds, coverProxy));
             RefreshSteamAccounts();
         }
         catch (Exception ex)
