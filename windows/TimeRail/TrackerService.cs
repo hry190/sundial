@@ -37,6 +37,18 @@ internal sealed class TrackerService : IDisposable
         ? AppKeys.FromExePath(p)
         : null;
 
+    // 系统外壳进程不计入（用户要求资源管理器不算；后续系统进程可继续加入）
+    private static readonly HashSet<string> SkippedProcesses = new(StringComparer.Ordinal)
+    {
+        "explorer.exe",
+    };
+
+    private static bool IsSkipped(string? exePath)
+    {
+        if (exePath is null) return false;
+        return SkippedProcesses.Contains(Path.GetFileName(exePath).ToLowerInvariant());
+    }
+
     private readonly object _gate = new();
 
     // exe 路径 → app 键的锚定缓存（P0-4 补强）：游戏更新改变文件大小产生新键时，
@@ -145,9 +157,9 @@ internal sealed class TrackerService : IDisposable
         {
             _current = _current.With(activeDelta: 1, title: title);
         }
-        else if (isSelf)
+        else if (isSelf || IsSkipped(exePath))
         {
-            // 前台是 TimeRail 自身：结束当前会话，且不给自身开新会话
+            // 前台是 TimeRail 自身或系统外壳进程（资源管理器等）：结束当前会话，且不给它们开新会话
             FinalizeCurrent(nowUtc);
         }
         else
