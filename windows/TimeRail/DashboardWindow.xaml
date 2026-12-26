@@ -85,10 +85,10 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Orientation="Horizontal" Margin="0,2">
-                                <!-- 应用缩略图：自定义封面优先，否则用 exe 的资源管理器图标 -->
-                                <Grid Width="36" Height="54">
-                                    <Border CornerRadius="2" Background="{StaticResource LineBrush}" />
-                                    <Image Source="{Binding ThumbImage}" Stretch="Uniform" Margin="2" />
+                                <!-- Steam 式正方形应用图标：封面/exe 图标完整居中显示 -->
+                                <Grid Width="44" Height="44">
+                                    <Border CornerRadius="3" Background="{StaticResource LineBrush}" />
+                                    <Image Source="{Binding ThumbImage}" Stretch="Uniform" Margin="3" />
                                 </Grid>
                                 <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Name}" Foreground="{StaticResource TextBrush}"
