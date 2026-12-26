@@ -84,6 +84,14 @@ dotnet run --project windows/TimeRail/TimeRail.csproj
 
 运行后程序在系统托盘常驻，双击托盘图标打开仪表盘；退出请用托盘右键菜单。
 
+### 打包便携单文件版（拷到别的电脑直接运行）
+
+```powershell
+dotnet publish windows/TimeRail/TimeRail.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o dist
+```
+
+生成的 `dist\Sundial.exe` 是自包含单文件（约 73 MB，已内置 .NET 运行时）：目标电脑 **无需安装 .NET 或任何依赖**，拷过去双击即用。数据仍然各自保存在本机 `%APPDATA%\TimeRail\`，多台电脑间可用上文“多电脑同步”的方式合并。
+
 ## License
 
 [MIT](LICENSE)
