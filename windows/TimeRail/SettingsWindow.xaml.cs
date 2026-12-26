@@ -15,6 +15,7 @@ public partial class SettingsWindow : Window
     {
         InitializeComponent();
         _store = store;
+        DarkTitle.Enable(this);
 
         AutoStartCheck.IsChecked = AutoStartManager.IsEnabled();
 

@@ -8,6 +8,7 @@ public partial class InputDialog : Window
     private InputDialog()
     {
         InitializeComponent();
+        DarkTitle.Enable(this);
     }
 
     public static string? Show(Window owner, string title, string prompt, string initial = "")

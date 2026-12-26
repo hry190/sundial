@@ -16,6 +16,7 @@ public partial class DashboardWindow : Window
     {
         InitializeComponent();
         _store = store;
+        DarkTitle.Enable(this);
         Loaded += (_, _) => LoadStats();
     }
 

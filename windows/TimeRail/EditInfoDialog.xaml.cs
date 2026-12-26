@@ -22,6 +22,7 @@ public partial class EditInfoDialog : Window
         Owner = owner;
         _store = store;
         _appKey = appKey;
+        DarkTitle.Enable(this);
         InitializeComponent();
 
         _originalCategoryIds = new HashSet<long>(_store.GetAppCategoryIds(_appKey));
