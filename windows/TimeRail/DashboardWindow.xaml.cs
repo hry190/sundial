@@ -152,6 +152,18 @@ public partial class DashboardWindow : Window
             Detail.Refresh();
         };
         manage.Items.Add(clearCover);
+        manage.Items.Add(new Separator());
+
+        var removeGame = new MenuItem { Header = "移除游戏" };
+        removeGame.Click += (_, _) =>
+        {
+            if (MessageBox.Show(this,
+                    $"从时轨中移除“{row.Name}”？\n记录会被隐藏（不会删除），可在 设置 → 数据 中恢复；Steam 游戏下次同步也不会再显示。",
+                    "移除游戏", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            _store.SetAppHidden(key, true);
+            LoadStats();
+        };
+        manage.Items.Add(removeGame);
         menu.Items.Add(manage);
 
         menu.Items.Add(new Separator());

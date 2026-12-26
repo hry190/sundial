@@ -104,6 +104,8 @@ public sealed class SessionStore
             con.Execute("ALTER TABLE sessions ADD COLUMN anomaly INTEGER NOT NULL DEFAULT 0");
         if (!HasColumn(con, "apps", "is_favorite"))
             con.Execute("ALTER TABLE apps ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0");
+        if (!HasColumn(con, "apps", "is_hidden"))
+            con.Execute("ALTER TABLE apps ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0");
 
         // 多账户迁移：旧版 platform_snapshot（主键无 account）重建为新结构
         if (!HasColumn(con, "platform_snapshot", "account"))
@@ -227,6 +229,7 @@ public sealed class SessionStore
                         WHERE s2.app_key = s.app_key AND s2.exe_path IS NOT NULL
                         ORDER BY s2.start_utc DESC LIMIT 1)) AS exe
             FROM sessions s LEFT JOIN apps a ON a.app_key = s.app_key
+            WHERE COALESCE(a.is_hidden, 0) = 0
             GROUP BY s.app_key
             """);
 
@@ -258,7 +261,7 @@ public sealed class SessionStore
                    COALESCE(a.is_favorite, 0) AS fav, a.cover_path
             FROM platform_snapshot p
             LEFT JOIN apps a ON a.app_key = p.app_key
-            WHERE p.platform = 'steam'
+            WHERE p.platform = 'steam' AND COALESCE(a.is_hidden, 0) = 0
             GROUP BY p.app_key
             """,
             r =>
@@ -472,7 +475,8 @@ public sealed class SessionStore
         return con.Query(
             """
             SELECT c.id, c.name,
-                   (SELECT COUNT(*) FROM app_category ac WHERE ac.category_id = c.id) AS cnt
+                   (SELECT COUNT(*) FROM app_category ac JOIN apps a ON a.app_key = ac.app_key
+                    WHERE ac.category_id = c.id AND COALESCE(a.is_hidden, 0) = 0) AS cnt
             FROM categories c
             ORDER BY c.sort, c.id
             """,
@@ -579,6 +583,23 @@ public sealed class SessionStore
         con.Execute(
             "UPDATE apps SET is_favorite = $f, updated_utc = $u WHERE app_key = $k",
             new() { ["$f"] = favorite ? 1 : 0, ["$u"] = DateTime.UtcNow.ToString("O"), ["$k"] = appKey });
+    }
+
+    /// <summary>从列表移除（隐藏，可恢复）：数据保留，仅不再显示。</summary>
+    public void SetAppHidden(string appKey, bool hidden)
+    {
+        using var con = Open();
+        con.Execute(
+            "UPDATE apps SET is_hidden = $h, updated_utc = $u WHERE app_key = $k",
+            new() { ["$h"] = hidden ? 1 : 0, ["$u"] = DateTime.UtcNow.ToString("O"), ["$k"] = appKey });
+    }
+
+    public List<(string AppKey, string Name)> GetHiddenApps()
+    {
+        using var con = Open();
+        return con.Query(
+            "SELECT app_key, name FROM apps WHERE is_hidden = 1 ORDER BY name COLLATE NOCASE",
+            r => (r.GetString(0), r.GetString(1)));
     }
 
     // ---------- 通用键值设置 ----------

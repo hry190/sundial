@@ -51,8 +51,53 @@ public partial class SettingsWindow : Window
         SteamIdBox.Text = _store.GetMeta("steam_id") ?? "";
         SteamProxyBox.Text = _store.GetMeta("steam_proxy") ?? "";
         RefreshSteamAccounts();
+        RefreshHiddenApps();
 
         _loading = false;
+    }
+
+    private void RefreshHiddenApps()
+    {
+        HiddenAppsPanel.Children.Clear();
+        var hidden = _store.GetHiddenApps();
+        if (hidden.Count == 0)
+        {
+            HiddenAppsPanel.Children.Add(new TextBlock
+            {
+                Text = "（无）",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x56, 0x70, 0x7F)),
+                FontSize = 12,
+            });
+            return;
+        }
+
+        foreach (var (appKey, name) in hidden)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+            row.Children.Add(new TextBlock
+            {
+                Text = name,
+                Foreground = new SolidColorBrush(Color.FromRgb(0xDC, 0xDE, 0xDF)),
+                FontSize = 12,
+                Width = 300,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            var restore = new Button
+            {
+                Content = "恢复",
+                Style = (Style)FindResource("GhostBtn"),
+                Margin = new Thickness(8, 0, 0, 0),
+            };
+            var k = appKey;
+            restore.Click += (_, _) =>
+            {
+                _store.SetAppHidden(k, false);
+                RefreshHiddenApps();
+            };
+            row.Children.Add(restore);
+            HiddenAppsPanel.Children.Add(row);
+        }
     }
 
     private void Nav_SelectionChanged(object sender, SelectionChangedEventArgs e)

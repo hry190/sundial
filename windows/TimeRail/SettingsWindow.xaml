@@ -163,6 +163,8 @@
                             <TextBlock x:Name="DbSizeText" Foreground="#8B929A" VerticalAlignment="Center"
                                        Margin="14,0,0,0" />
                         </StackPanel>
+                        <TextBlock Text="已移除的条目（隐藏，可恢复）" Foreground="#DCDEDF" Margin="0,22,0,6" />
+                        <StackPanel x:Name="HiddenAppsPanel" />
                     </StackPanel>
                     <!-- Steam -->
                     <StackPanel x:Name="PageSteam" Visibility="Collapsed">
