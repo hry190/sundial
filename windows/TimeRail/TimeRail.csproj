@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>TimeRail</RootNamespace>
-    <AssemblyName>TimeRail</AssemblyName>
+    <AssemblyName>Timerail</AssemblyName>
     <Version>0.1.0</Version>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>

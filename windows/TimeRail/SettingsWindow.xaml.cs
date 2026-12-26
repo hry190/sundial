@@ -279,7 +279,7 @@ public partial class SettingsWindow : Window
         {
             Title = "导出记录",
             Filter = "时轨记录文件|*.timerail.json|JSON|*.json",
-            FileName = $"TimeRail_{Environment.MachineName}_{DateTime.Now:yyyyMMdd_HHmm}.timerail.json",
+            FileName = $"Timerail_{Environment.MachineName}_{DateTime.Now:yyyyMMdd_HHmm}.timerail.json",
         };
         if (dlg.ShowDialog(this) != true) return;
         try

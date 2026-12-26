@@ -1,7 +1,7 @@
 <Window x:Class="TimeRail.EditInfoDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="编辑分类 - 时轨 TimeRail"
+        Title="编辑分类 - 时轨 Timerail"
         Width="440" Height="360" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
         Background="#23262E"
