@@ -24,10 +24,12 @@ internal static class SteamArt
         if (!appKey.StartsWith("steam:", StringComparison.Ordinal)) return null;
         var id = appKey[6..];
         var file = hero ? HeroPath(id) : HeaderPath(id);
+        // 部分新作没有 header.jpg，缩略图回退用 hero 大图
+        if (!hero && !File.Exists(file)) file = HeroPath(id);
         if (!File.Exists(file)) return null;
         if (Cache.TryGetValue(file, out var cached)) return cached;
         var img = SessionStore.LoadCover(file);
-        Cache[file] = img;
+        if (img is not null) Cache[file] = img; // 解码失败不缓存，之后可重试
         return img;
     }
 }

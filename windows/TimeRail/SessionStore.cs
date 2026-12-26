@@ -281,7 +281,7 @@ public sealed class SessionStore
                         r.GetString(1),
                         FormatDuration(seconds),
                         lastPlayed == DateTime.MinValue ? "-" : lastPlayed.ToString("yyyy-MM-dd"),
-                        LoadCover(cover),
+                        LoadCover(cover) ?? SteamArt.Load(key, hero: false),
                         fav,
                         seconds);
                 }
