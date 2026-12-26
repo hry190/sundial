@@ -464,14 +464,27 @@ public sealed class SessionStore
 
     // ---------- 平台官方时长快照（L1，Steam 等，支持多账户） ----------
 
+    /// <summary>Steam Playtest 测试条目（名称含 Playtest）不进入时长列表。</summary>
+    private static bool IsPlaytestName(string name) =>
+        name.Contains("playtest", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>写入某 Steam 账户的官方时长快照（先清该账户旧快照），并为游戏建立应用条目。</summary>
     public void UpsertSteamGames(List<SteamGame> games, string account, DateTime fetchedUtc)
     {
         using var con = Open();
         con.Execute("DELETE FROM platform_snapshot WHERE platform = 'steam' AND account = $a",
             new() { ["$a"] = account });
+        // 清理历史遗留的 Playtest 条目（不进列表与“已移除”清单；有本地会话的保留）
+        con.Execute(
+            "DELETE FROM app_category WHERE app_key IN " +
+            "(SELECT app_key FROM apps WHERE app_key LIKE 'steam:%' AND lower(name) LIKE '%playtest%')");
+        con.Execute(
+            "DELETE FROM apps WHERE app_key LIKE 'steam:%' AND lower(name) LIKE '%playtest%' " +
+            "AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.app_key = apps.app_key)");
+
         foreach (var g in games)
         {
+            if (IsPlaytestName(g.Name)) continue;
             var key = $"steam:{g.AppId}";
             var lastIso = g.LastPlayedUnix is long u && u > 0
                 ? DateTimeOffset.FromUnixTimeSeconds(u).UtcDateTime.ToString("O")
