@@ -202,8 +202,9 @@
                             Margin="0,12,14,0">
                     <ToggleButton x:Name="FavStar" Style="{StaticResource StarBtn}" Click="FavStar_Click"
                                   ToolTip="收藏（侧栏可按“★ 收藏”筛选）" />
-                    <Button x:Name="GearButton" Content="⚙ 管理" Style="{StaticResource GhostBtn}"
-                            Margin="8,0,0,0" Click="Gear_Click" />
+                    <Button x:Name="GearButton" Content="⚙ 设置" Style="{StaticResource GhostBtn}"
+                            Margin="8,0,0,0" Click="Gear_Click"
+                            ToolTip="本应用的设置：更换封面、收藏、打开安装目录" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="24,0,24,14">
                     <Border Width="192" Height="72" CornerRadius="4" Background="{StaticResource LineBrush}"
@@ -267,10 +268,11 @@
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <Button x:Name="SaveButton" Content="保存修改" Style="{StaticResource GreenBtn}"
                                         Click="Save_Click" />
-                                <Button x:Name="CoverButton" Content="更换封面图片" Style="{StaticResource GreenBtn}"
-                                        Margin="12,0,0,0" Click="Cover_Click" />
                                 <TextBlock x:Name="HintText" Foreground="{StaticResource MutedBrush}"
                                            VerticalAlignment="Center" Margin="14,0,0,0" />
+                                <TextBlock Text="更换封面 / 收藏 / 打开安装目录：右上角 ⚙ 设置菜单"
+                                           Foreground="#56707F" FontSize="11" VerticalAlignment="Center"
+                                           Margin="16,0,0,0" />
                             </StackPanel>
                         </StackPanel>
                     </Border>

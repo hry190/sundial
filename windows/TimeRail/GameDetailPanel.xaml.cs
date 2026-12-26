@@ -166,35 +166,6 @@ public partial class GameDetailPanel : UserControl
         _onChanged?.Invoke();
     }
 
-    private void Cover_Click(object sender, RoutedEventArgs e)
-    {
-        if (_store is null || _appKey is null) return;
-        var dlg = new OpenFileDialog
-        {
-            Title = "选择封面图片",
-            Filter = "图片文件|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif",
-        };
-        if (dlg.ShowDialog() != true) return;
-
-        try
-        {
-            Directory.CreateDirectory(SessionStore.CoversDir);
-            var ext = Path.GetExtension(dlg.FileName).ToLowerInvariant();
-            var hash = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(_appKey)));
-            var dest = Path.Combine(SessionStore.CoversDir, hash + ext);
-            File.Copy(dlg.FileName, dest, overwrite: true);
-            _store.SetCover(_appKey, dest);
-
-            HintText.Text = "封面已更新";
-            Load();
-            _onChanged?.Invoke();
-        }
-        catch (Exception ex)
-        {
-            HintText.Text = "封面更新失败：" + ex.Message;
-        }
-    }
-
     // ---------- 收藏与管理菜单（学 Steam 游戏页） ----------
 
     private void FavStar_Click(object sender, RoutedEventArgs e)
@@ -221,6 +192,26 @@ public partial class GameDetailPanel : UserControl
 
         var menu = new ContextMenu();
 
+        var cover = new MenuItem { Header = "更换封面图片" };
+        cover.Click += (_, _) => PickCover();
+        menu.Items.Add(cover);
+
+        var clearCover = new MenuItem { Header = "清除自定义封面", IsEnabled = _hasCover };
+        clearCover.Click += (_, _) =>
+        {
+            var info = _store.GetAppInfo(_appKey);
+            if (info?.CoverPath is string path && File.Exists(path))
+            {
+                try { File.Delete(path); } catch { /* 尽力而为 */ }
+            }
+            _store.SetCover(_appKey, null);
+            HintText.Text = "已恢复默认封面";
+            Load();
+            _onChanged?.Invoke();
+        };
+        menu.Items.Add(clearCover);
+        menu.Items.Add(new Separator());
+
         var fav = new MenuItem { Header = _isFavorite ? "取消收藏" : "加入收藏" };
         fav.Click += (_, _) => ToggleFavorite();
         menu.Items.Add(fav);
@@ -239,23 +230,37 @@ public partial class GameDetailPanel : UserControl
         };
         menu.Items.Add(openDir);
 
-        var clearCover = new MenuItem { Header = "清除自定义封面", IsEnabled = _hasCover };
-        clearCover.Click += (_, _) =>
-        {
-            var info = _store.GetAppInfo(_appKey);
-            if (info?.CoverPath is string path && File.Exists(path))
-            {
-                try { File.Delete(path); } catch { /* 尽力而为 */ }
-            }
-            _store.SetCover(_appKey, null);
-            HintText.Text = "已恢复默认封面";
-            Load();
-            _onChanged?.Invoke();
-        };
-        menu.Items.Add(clearCover);
-
         menu.PlacementTarget = GearButton;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         menu.IsOpen = true;
+    }
+
+    private void PickCover()
+    {
+        if (_store is null || _appKey is null) return;
+        var dlg = new OpenFileDialog
+        {
+            Title = "选择封面图片",
+            Filter = "图片文件|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif",
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        try
+        {
+            Directory.CreateDirectory(SessionStore.CoversDir);
+            var ext = Path.GetExtension(dlg.FileName).ToLowerInvariant();
+            var hash = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(_appKey)));
+            var dest = Path.Combine(SessionStore.CoversDir, hash + ext);
+            File.Copy(dlg.FileName, dest, overwrite: true);
+            _store.SetCover(_appKey, dest);
+
+            HintText.Text = "封面已更新";
+            Load();
+            _onChanged?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            HintText.Text = "封面更新失败：" + ex.Message;
+        }
     }
 }
