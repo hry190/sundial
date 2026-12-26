@@ -32,6 +32,11 @@ internal sealed class TrackerService : IDisposable
     private int _ticksSinceFlush;
     private bool _disposed;
 
+    // 自身进程的 app_key：前台是 TimeRail 自己时不记录
+    private readonly string? _selfKey = Environment.ProcessPath is string p
+        ? "exe:" + p.ToLowerInvariant()
+        : null;
+
     public TrackerService(SessionStore store) => _store = store;
 
     public void Start()
@@ -81,6 +86,7 @@ internal sealed class TrackerService : IDisposable
         var exePath = NativeMethods.GetForegroundWindowImagePath();
         var title = NativeMethods.GetForegroundWindowTitle();
         var appKey = exePath is null ? "title:" + title : "exe:" + exePath.ToLowerInvariant();
+        var isSelf = _selfKey is not null && appKey == _selfKey;
         var isIdle = idle >= _idleThreshold;
 
         // 休眠/挂起恢复：距上次心跳过久，说明中间系统没在运行，上个会话按上次心跳时间收尾
@@ -96,6 +102,11 @@ internal sealed class TrackerService : IDisposable
         else if (_current is not null && _current.AppKey == appKey)
         {
             _current = _current.With(activeDelta: 1, title: title);
+        }
+        else if (isSelf)
+        {
+            // 前台是 TimeRail 自身：结束当前会话，且不给自身开新会话
+            FinalizeCurrent(nowUtc);
         }
         else
         {
