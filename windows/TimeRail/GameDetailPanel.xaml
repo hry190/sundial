@@ -59,6 +59,58 @@
             </Setter>
         </Style>
 
+        <!-- Steam 式星标收藏 -->
+        <Style x:Key="StarBtn" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="#8B929A" />
+            <Setter Property="FontSize" Value="22" />
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border Background="Transparent" CornerRadius="4">
+                            <TextBlock x:Name="star" Text="☆" Foreground="{TemplateBinding Foreground}"
+                                       FontSize="{TemplateBinding FontSize}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="star" Property="Foreground" Value="#DCDEDF" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="star" Property="Text" Value="★" />
+                                <Setter TargetName="star" Property="Foreground" Value="#F5C518" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 幽灵按钮（管理菜单等次级操作） -->
+        <Style x:Key="GhostBtn" TargetType="Button">
+            <Setter Property="Foreground" Value="#C7D5E0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" CornerRadius="3" Padding="9,5" Background="#1A1F29"
+                                BorderBrush="#3D4450" BorderThickness="1">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#1A9FFF" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="CatToggle" TargetType="ToggleButton">
             <Setter Property="Foreground" Value="#C7D5E0" />
             <Setter Property="FontSize" Value="12" />
@@ -146,6 +198,13 @@
                         </LinearGradientBrush>
                     </Rectangle.Fill>
                 </Rectangle>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
+                            Margin="0,12,14,0">
+                    <ToggleButton x:Name="FavStar" Style="{StaticResource StarBtn}" Click="FavStar_Click"
+                                  ToolTip="收藏（侧栏可按“★ 收藏”筛选）" />
+                    <Button x:Name="GearButton" Content="⚙ 管理" Style="{StaticResource GhostBtn}"
+                            Margin="8,0,0,0" Click="Gear_Click" />
+                </StackPanel>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="24,0,24,14">
                     <Border Width="192" Height="72" CornerRadius="4" Background="{StaticResource LineBrush}"
                             ClipToBounds="True">

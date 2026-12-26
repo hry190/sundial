@@ -86,6 +86,8 @@ public sealed class SessionStore
             con.Execute("ALTER TABLE apps ADD COLUMN exe_path TEXT");
         if (!HasColumn(con, "sessions", "anomaly"))
             con.Execute("ALTER TABLE sessions ADD COLUMN anomaly INTEGER NOT NULL DEFAULT 0");
+        if (!HasColumn(con, "apps", "is_favorite"))
+            con.Execute("ALTER TABLE apps ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0");
     }
 
     /// <summary>
@@ -171,7 +173,8 @@ public sealed class SessionStore
                    MAX(s.end_utc) AS last_utc,
                    s.app_key AS app_key,
                    a.cover_path AS cover,
-                   a.alias AS alias
+                   a.alias AS alias,
+                   a.is_favorite AS fav
             FROM sessions s LEFT JOIN apps a ON a.app_key = s.app_key
             """);
         var args = new Dictionary<string, object?>();
@@ -194,7 +197,8 @@ public sealed class SessionStore
                 r.IsDBNull(5) ? null : r.GetString(5),
                 FormatDuration(total),
                 last == DateTime.MinValue ? "-" : last.ToString("MM-dd HH:mm"),
-                LoadCover(cover));
+                LoadCover(cover),
+                r.GetInt64(6) != 0);
         }, args);
     }
 
@@ -341,18 +345,47 @@ public sealed class SessionStore
         return rows.Count > 0 ? rows[0] : null;
     }
 
-    public AppInfo? GetAppInfo(string appKey)    {
+    public AppInfo? GetAppInfo(string appKey)
+    {
         using var con = Open();
         var rows = con.Query(
-            "SELECT name, alias, is_game, cover_path FROM apps WHERE app_key = $k",
+            "SELECT name, alias, is_game, cover_path, exe_path, is_favorite FROM apps WHERE app_key = $k",
             r => new AppInfo(
                 appKey,
                 r.GetString(0),
                 r.IsDBNull(1) ? null : r.GetString(1),
                 r.GetInt64(2) != 0,
-                r.IsDBNull(3) ? null : r.GetString(3)),
+                r.IsDBNull(3) ? null : r.GetString(3),
+                r.IsDBNull(4) ? null : r.GetString(4),
+                r.GetInt64(5) != 0),
             new() { ["$k"] = appKey });
         return rows.Count > 0 ? rows[0] : null;
+    }
+
+    public void SetFavorite(string appKey, bool favorite)
+    {
+        using var con = Open();
+        con.Execute(
+            "UPDATE apps SET is_favorite = $f, updated_utc = $u WHERE app_key = $k",
+            new() { ["$f"] = favorite ? 1 : 0, ["$u"] = DateTime.UtcNow.ToString("O"), ["$k"] = appKey });
+    }
+
+    // ---------- 通用键值设置 ----------
+
+    public string? GetMeta(string key)
+    {
+        using var con = Open();
+        var rows = con.Query(
+            "SELECT value FROM meta WHERE key = $k",
+            r => r.GetString(0), new() { ["$k"] = key });
+        return rows.Count > 0 ? rows[0] : null;
+    }
+
+    public void SetMeta(string key, string value)
+    {
+        using var con = Open();
+        con.Execute("INSERT OR REPLACE INTO meta(key, value) VALUES($k, $v)",
+            new() { ["$k"] = key, ["$v"] = value });
     }
 
     public List<AppSessionRow> GetAppSessions(string appKey)
@@ -424,13 +457,15 @@ public sealed record StatRow(
     string? Alias,
     string DurationText,
     string LastUsedText,
-    ImageSource? CoverImage);
+    ImageSource? CoverImage,
+    bool IsFavorite);
 
 /// <summary>用户自定义分类（含已归入应用数）。</summary>
 public sealed record CategoryRow(long Id, string Name, long Count);
 
 /// <summary>应用元信息（详情页）。</summary>
-public sealed record AppInfo(string AppKey, string Name, string? Alias, bool IsGame, string? CoverPath);
+public sealed record AppInfo(string AppKey, string Name, string? Alias, bool IsGame, string? CoverPath,
+    string? ExePath, bool IsFavorite);
 
 /// <summary>单个会话（详情页统计用）。</summary>
 public sealed record AppSessionRow(DateTime StartUtc, double ActiveSeconds);

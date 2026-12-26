@@ -17,6 +17,9 @@ public partial class GameDetailPanel : UserControl
     private SessionStore? _store;
     private string? _appKey;
     private Action? _onChanged;
+    private bool _isFavorite;
+    private string? _exePath;
+    private bool _hasCover;
 
     public GameDetailPanel()
     {
@@ -59,6 +62,10 @@ public partial class GameDetailPanel : UserControl
         NameText.Text = name;
         NameBox.Text = name;
         AliasBox.Text = info?.Alias ?? "";
+        _isFavorite = info?.IsFavorite ?? false;
+        FavStar.IsChecked = _isFavorite;
+        _exePath = info?.ExePath;
+        _hasCover = !string.IsNullOrEmpty(info?.CoverPath);
 
         // 封面：Hero 铺底 + 横幅；无图时只显示占位横幅
         var cover = SessionStore.LoadCover(info?.CoverPath);
@@ -186,5 +193,69 @@ public partial class GameDetailPanel : UserControl
         {
             HintText.Text = "封面更新失败：" + ex.Message;
         }
+    }
+
+    // ---------- 收藏与管理菜单（学 Steam 游戏页） ----------
+
+    private void FavStar_Click(object sender, RoutedEventArgs e)
+    {
+        if (_store is null || _appKey is null)
+        {
+            FavStar.IsChecked = _isFavorite;
+            return;
+        }
+        ToggleFavorite();
+    }
+
+    private void ToggleFavorite()
+    {
+        _isFavorite = !_isFavorite;
+        _store!.SetFavorite(_appKey!, _isFavorite);
+        FavStar.IsChecked = _isFavorite;
+        _onChanged?.Invoke();
+    }
+
+    private void Gear_Click(object sender, RoutedEventArgs e)
+    {
+        if (_store is null || _appKey is null) return;
+
+        var menu = new ContextMenu();
+
+        var fav = new MenuItem { Header = _isFavorite ? "取消收藏" : "加入收藏" };
+        fav.Click += (_, _) => ToggleFavorite();
+        menu.Items.Add(fav);
+
+        var openDir = new MenuItem { Header = "打开安装目录", IsEnabled = !string.IsNullOrEmpty(_exePath) };
+        openDir.Click += (_, _) =>
+        {
+            try
+            {
+                System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{_exePath}\"");
+            }
+            catch
+            {
+                // 目录可能已不存在，忽略
+            }
+        };
+        menu.Items.Add(openDir);
+
+        var clearCover = new MenuItem { Header = "清除自定义封面", IsEnabled = _hasCover };
+        clearCover.Click += (_, _) =>
+        {
+            var info = _store.GetAppInfo(_appKey);
+            if (info?.CoverPath is string path && File.Exists(path))
+            {
+                try { File.Delete(path); } catch { /* 尽力而为 */ }
+            }
+            _store.SetCover(_appKey, null);
+            HintText.Text = "已恢复默认封面";
+            Load();
+            _onChanged?.Invoke();
+        };
+        menu.Items.Add(clearCover);
+
+        menu.PlacementTarget = GearButton;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
     }
 }

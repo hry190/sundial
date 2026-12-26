@@ -20,8 +20,13 @@ public sealed record ActiveSession(
 internal sealed class TrackerService : IDisposable
 {
     private readonly SessionStore _store;
-    private readonly TimeSpan _idleThreshold = TimeSpan.FromMinutes(5);
     private readonly TimeSpan _maxTickGap = TimeSpan.FromSeconds(30);
+
+    /// <summary>空闲判定阈值（设置页可调，存 meta 表）。</summary>
+    public TimeSpan IdleThreshold { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>当前运行的采集器实例（设置页用它调整空闲阈值）。</summary>
+    public static TrackerService? Active { get; private set; }
     private const int PollMs = 1000;
     private const int FlushEveryTicks = 10;
 
@@ -65,10 +70,16 @@ internal sealed class TrackerService : IDisposable
         return key;
     }
 
-    public TrackerService(SessionStore store) => _store = store;
+    public TrackerService(SessionStore store)
+    {
+        _store = store;
+        if (int.TryParse(store.GetMeta("idle_minutes"), out var minutes) && minutes is >= 1 and <= 60)
+            IdleThreshold = TimeSpan.FromMinutes(minutes);
+    }
 
     public void Start()
     {
+        Active = this;
         _cts = new CancellationTokenSource();
         _thread = new Thread(() => Loop(_cts.Token))
         {
@@ -143,7 +154,7 @@ internal sealed class TrackerService : IDisposable
         var title = NativeMethods.GetForegroundWindowTitle();
         var appKey = exePath is null ? "title:" + title : KeyForExe(exePath);
         var isSelf = _selfKey is not null && appKey == _selfKey;
-        var isIdle = idle >= _idleThreshold;
+        var isIdle = idle >= IdleThreshold;
 
         // 休眠/挂起恢复：距上次心跳过久，说明中间系统没在运行，上个会话按上次心跳时间收尾
         if (_current is not null && gap > _maxTickGap)

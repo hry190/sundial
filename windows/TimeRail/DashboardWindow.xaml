@@ -33,9 +33,23 @@
         <!-- 左侧栏：Steam 库侧边栏 -->
         <Border Grid.Column="0" Background="{StaticResource PanelBrush}">
             <DockPanel Margin="10,10,10,10">
-                <CheckBox x:Name="AutoStartCheck" DockPanel.Dock="Bottom" Margin="4,10,0,0"
-                          Content="开机自动启动（最小化到托盘）" Foreground="{StaticResource MutedBrush}"
-                          Checked="AutoStart_Changed" Unchecked="AutoStart_Changed" />
+                <Button x:Name="SettingsButton" DockPanel.Dock="Bottom" Content="⚙ 设置"
+                        HorizontalAlignment="Left" Foreground="#8B929A" FontSize="13" Cursor="Hand"
+                        Margin="4,10,0,0" Click="Settings_Click">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="bd" CornerRadius="3" Padding="8,5" Background="Transparent">
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="bd" Property="Background" Value="#2C333D" />
+                                    <Setter Property="Foreground" Value="#FFFFFF" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
                 <ComboBox x:Name="RangeCombo" DockPanel.Dock="Top" SelectionChanged="RangeCombo_SelectionChanged">
                     <ComboBoxItem IsSelected="True" Content="今天" />
                     <ComboBoxItem Content="近 7 天" />

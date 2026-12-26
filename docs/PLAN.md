@@ -106,7 +106,7 @@ flowchart LR
 ### 4.2 采集模块（自测时长，R1）
 
 - **前台窗口轮询**：每 1 秒 `GetForegroundWindow` → `GetWindowThreadProcessId` → `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` + `QueryFullProcessImageName` 取进程路径。窗口没变则延长当前会话。
-- **空闲切分**：`GetLastInputInfo` 判断无输入超时（默认 5 分钟）→ 当前会话打上 idle 标记并切分，不虚报时长。
+- **空闲切分**：`GetLastInputInfo` 判断无输入超时（默认 5 分钟，设置页可调 3/5/10/15 分钟）→ 当前会话打上 idle 标记并切分，不虚报时长。
 - **全屏检测**（游戏信号）：窗口矩形铺满显示器 + `SHQueryUserNotificationState` 返回全屏状态 → 作为"可能是游戏"的加权信号。
 - **提权进程兜底**：管理员权限运行的游戏会拒绝读取进程路径 → 退化为"窗口标题匹配已知游戏库"，并在设置里提供可选的"管理员模式运行"开关（文档说明原因）。
 - **UWP / Game Pass 游戏**：`ApplicationFrameHost` 承载的窗口用 `GetApplicationUserModelId` 解析包名（排在 M2+）。
@@ -142,6 +142,7 @@ flowchart LR
 > 进度：自定义分类（创建/重命名/删除、自定义类名、多选归属、侧栏筛选）已于 M1.x 提前落地；官方标签预填排 M2，智能分类排 v1.x。
 
 - **自定义分类**：用户可新建任意分类并自定义类名（如"开放世界""睡前玩玩"），配色/排序可调；一个游戏可同时属于多个分类（标签式多对多，同 Steam 收藏夹），不设"必须唯一"限制。
+- **收藏（学 Steam）**：应用可加入收藏（详情页星标 / ⚙ 管理菜单），侧栏"★ 收藏"一键筛选；已提前落地于 M1.x。
 - **官方标签预填**：接入 Steam `appdetails` 时顺带取回官方类型（genres/categories），映射为中文建议（"动作""RPG""独立"…）作为推荐分类，一键采纳或忽略——学 Steam"动态分类"的自动归组体验，但建议透明、始终可改。
 - **内置维度不变**：平台（Steam/Epic/GOG/独立/安卓）与"游戏/应用"仍是系统自带筛选项，与自定义分类正交。
 - **按分类统计**：仪表盘按分类汇总时长（本周各分类占比/趋势），侧栏按分类导航。

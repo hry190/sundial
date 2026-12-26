@@ -16,7 +16,6 @@ public partial class DashboardWindow : Window
     {
         InitializeComponent();
         _store = store;
-        AutoStartCheck.IsChecked = AutoStartManager.IsEnabled();
         Loaded += (_, _) => LoadStats();
     }
 
@@ -49,10 +48,9 @@ public partial class DashboardWindow : Window
         // 清空选中时保留当前详情，避免重建列表时闪烁
     }
 
-    private void AutoStart_Changed(object sender, RoutedEventArgs e)
+    private void Settings_Click(object sender, RoutedEventArgs e)
     {
-        if (AutoStartCheck is null) return; // XAML 解析期间触发
-        AutoStartManager.SetEnabled(AutoStartCheck.IsChecked == true);
+        new SettingsWindow(_store) { Owner = this }.ShowDialog();
     }
 
     private void LoadStats()
@@ -68,6 +66,7 @@ public partial class DashboardWindow : Window
     private void LoadCategoryChips()
     {
         CategoryChips.Children.Clear();
+        AddChip($"★ 收藏 ({_all.Count(r => r.IsFavorite)})", -1, _filterCategoryId == -1);
         AddChip("全部", null, _filterCategoryId is null);
         foreach (var c in _store.GetCategories())
             AddChip($"{c.Name} ({c.Count})", c.Id, _filterCategoryId == c.Id);
@@ -103,7 +102,7 @@ public partial class DashboardWindow : Window
             LoadStats();
         };
 
-        if (categoryId is long id)
+        if (categoryId is long id && id > 0)
         {
             var menu = new ContextMenu();
             var rename = new MenuItem { Header = "重命名" };
@@ -159,7 +158,11 @@ public partial class DashboardWindow : Window
     {
         var query = (SearchBox.Text ?? "").Trim();
         IEnumerable<StatRow> rows = _all;
-        if (_filterCategoryId is long filterId)
+        if (_filterCategoryId == -1)
+        {
+            rows = rows.Where(r => r.IsFavorite);
+        }
+        else if (_filterCategoryId is long filterId)
         {
             var members = new HashSet<string>(_store.GetAppKeysInCategory(filterId));
             rows = rows.Where(r => members.Contains(r.AppKey));
