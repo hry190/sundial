@@ -39,6 +39,54 @@ internal static partial class NativeMethods
     [DllImport("kernel32.dll")]
     private static extern bool CloseHandle(IntPtr handle);
 
+    [DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr handle);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SHFILEINFO
+    {
+        public IntPtr hIcon;
+        public int iIcon;
+        public uint dwAttributes;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string szDisplayName;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes,
+        ref SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
+
+    private const uint ShgfiIcon = 0x000000100;
+    private const uint ShgfiLargeIcon = 0x000000000;
+
+    /// <summary>取文件的资源管理器图标句柄（大图标 32px）；失败返回 IntPtr.Zero。</summary>
+    public static IntPtr GetFileIconHandle(string path)
+    {
+        var info = new SHFILEINFO();
+        var size = (uint)Marshal.SizeOf<SHFILEINFO>();
+        return SHGetFileInfo(path, 0, ref info, size, ShgfiIcon | ShgfiLargeIcon) == IntPtr.Zero
+            ? IntPtr.Zero
+            : info.hIcon;
+    }
+
+    /// <summary>取文件的资源管理器图标并转为可冻结的 BitmapSource（内部会 DestroyIcon）。</summary>
+    public static System.Windows.Media.ImageSource? GetFileIconImage(string path)
+    {
+        var handle = GetFileIconHandle(path);
+        if (handle == IntPtr.Zero) return null;
+        try
+        {
+            var source = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(
+                handle, System.Windows.Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+            source.Freeze();
+            return source;
+        }
+        finally
+        {
+            DestroyIcon(handle);
+        }
+    }
+
     /// <summary>前台窗口所属进程的 exe 完整路径；系统进程或提权进程会拿不到（返回 null）。</summary>
     public static string? GetForegroundWindowImagePath()
     {

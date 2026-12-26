@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Data.Sqlite;
@@ -174,7 +175,8 @@ public sealed class SessionStore
                    s.app_key AS app_key,
                    a.cover_path AS cover,
                    a.alias AS alias,
-                   a.is_favorite AS fav
+                   a.is_favorite AS fav,
+                   a.exe_path AS exe
             FROM sessions s LEFT JOIN apps a ON a.app_key = s.app_key
             """);
         var args = new Dictionary<string, object?>();
@@ -191,13 +193,15 @@ public sealed class SessionStore
             var total = r.GetDouble(1);
             var last = DateTime.TryParse(r.GetString(2), out var t) ? t.ToLocalTime() : DateTime.MinValue;
             var cover = r.IsDBNull(4) ? null : r.GetString(4);
+            var exe = r.IsDBNull(7) ? null : r.GetString(7);
+            var thumb = LoadCover(cover) ?? LoadFileIcon(exe);
             return new StatRow(
                 r.GetString(3),
                 r.GetString(0),
                 r.IsDBNull(5) ? null : r.GetString(5),
                 FormatDuration(total),
                 last == DateTime.MinValue ? "-" : last.ToString("MM-dd HH:mm"),
-                LoadCover(cover),
+                thumb,
                 r.GetInt64(6) != 0);
         }, args);
     }
@@ -258,6 +262,28 @@ public sealed class SessionStore
         {
             return null;
         }
+    }
+
+    // exe 图标缓存（路径 → 图标，null 也缓存避免反复试探）
+    private static readonly Dictionary<string, ImageSource?> IconCache = new();
+
+    /// <summary>提取程序的资源管理器图标（文件管理器里看到的那个），失败返回 null。</summary>
+    internal static ImageSource? LoadFileIcon(string? path)
+    {
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+        if (IconCache.TryGetValue(path, out var cached)) return cached;
+
+        ImageSource? icon = null;
+        try
+        {
+            icon = NativeMethods.GetFileIconImage(path);
+        }
+        catch
+        {
+            icon = null;
+        }
+        IconCache[path] = icon;
+        return icon;
     }
 
     // ---------- 自定义分类（R8） ----------
@@ -457,7 +483,7 @@ public sealed record StatRow(
     string? Alias,
     string DurationText,
     string LastUsedText,
-    ImageSource? CoverImage,
+    ImageSource? ThumbImage,
     bool IsFavorite);
 
 /// <summary>用户自定义分类（含已归入应用数）。</summary>
