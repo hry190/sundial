@@ -40,7 +40,7 @@ public partial class App : Application
                 // 日志写不进去也不能再崩
             }
             MessageBox.Show("出现了一个错误，已记录到 crash.log，程序会继续运行。\n" + args.Exception.Message,
-                "时轨 Timerail", MessageBoxButton.OK, MessageBoxImage.Warning);
+                "时轨 Sundial", MessageBoxButton.OK, MessageBoxImage.Warning);
             args.Handled = true;
         };
 
@@ -56,7 +56,7 @@ public partial class App : Application
 
         if (!firstInstance)
         {
-            MessageBox.Show("时轨已经在运行了（请看系统托盘图标）。", "时轨 Timerail");
+            MessageBox.Show("时轨已经在运行了（请看系统托盘图标）。", "时轨 Sundial");
             Shutdown();
             return;
         }
@@ -84,12 +84,12 @@ public partial class App : Application
 
         InitTray();
 
-        // 品牌名改为 Timerail 后，刷新开机自启注册表里的 exe 路径
+        // 品牌名改为 Sundial 后，刷新开机自启注册表里的 exe 路径
         if (AutoStartManager.IsEnabled()) AutoStartManager.SetEnabled(true);
 
         if (e.Args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase)))
         {
-            _tray?.ShowBalloonTip("时轨 Timerail", "已在后台开始记录应用使用时长。", BalloonIcon.Info);
+            _tray?.ShowBalloonTip("时轨 Sundial", "已在后台开始记录应用使用时长。", BalloonIcon.Info);
         }
         else
         {
@@ -101,7 +101,7 @@ public partial class App : Application
     {
         _tray = new TaskbarIcon
         {
-            ToolTipText = "时轨 Timerail —— 正在记录",
+            ToolTipText = "时轨 Sundial —— 正在记录",
             IconSource = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/app.ico")),
             ContextMenu = BuildTrayMenu(),
         };

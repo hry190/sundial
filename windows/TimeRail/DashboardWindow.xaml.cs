@@ -208,7 +208,7 @@ public partial class DashboardWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "启动失败：" + ex.Message, "时轨 Timerail",
+            MessageBox.Show(this, "启动失败：" + ex.Message, "时轨 Sundial",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
@@ -235,7 +235,7 @@ public partial class DashboardWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "封面更新失败：" + ex.Message, "时轨 Timerail",
+            MessageBox.Show(this, "封面更新失败：" + ex.Message, "时轨 Sundial",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
