@@ -94,8 +94,6 @@
                                     <TextBlock Text="{Binding Name}" Foreground="{StaticResource TextBrush}"
                                                FontSize="13" TextTrimming="CharacterEllipsis" MaxWidth="200"
                                                ToolTip="{Binding Name}" />
-                                    <TextBlock Text="{Binding DurationText}" Foreground="{StaticResource MutedBrush}"
-                                               FontSize="11" Margin="0,3,0,0" />
                                 </StackPanel>
                             </StackPanel>
                         </DataTemplate>
