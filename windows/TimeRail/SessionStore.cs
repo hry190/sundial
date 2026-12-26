@@ -97,7 +97,6 @@ public sealed class SessionStore
             """
             SELECT COALESCE(a.name, s.app_key) AS name,
                    SUM(s.active_seconds) AS total,
-                   COUNT(*) AS sessions,
                    MAX(s.end_utc) AS last_utc
             FROM sessions s LEFT JOIN apps a ON a.app_key = s.app_key
             """);
@@ -113,26 +112,25 @@ public sealed class SessionStore
         return con.Query(sql.ToString(), r =>
         {
             var total = r.GetDouble(1);
-            var last = DateTime.TryParse(r.GetString(3), out var t) ? t.ToLocalTime() : DateTime.MinValue;
+            var last = DateTime.TryParse(r.GetString(2), out var t) ? t.ToLocalTime() : DateTime.MinValue;
             return new StatRow(
                 r.GetString(0),
                 FormatDuration(total),
-                r.GetInt32(2).ToString(),
                 last == DateTime.MinValue ? "-" : last.ToString("MM-dd HH:mm"));
         }, args);
     }
 
+    /// <summary>Steam 风格：总时长按 0.1 小时粒度显示，不出现分秒。</summary>
     private static string FormatDuration(double seconds)
     {
-        var t = TimeSpan.FromSeconds(seconds);
-        return t.TotalHours >= 1
-            ? $"{(int)t.TotalHours} 小时 {t.Minutes} 分"
-            : $"{t.Minutes} 分 {t.Seconds} 秒";
+        if (seconds <= 0) return "0 小时";
+        var hours = Math.Max(0.1, Math.Round(TimeSpan.FromSeconds(seconds).TotalHours, 1, MidpointRounding.AwayFromZero));
+        return $"{hours:0.0} 小时";
     }
 }
 
 /// <summary>仪表盘一行统计数据。</summary>
-public sealed record StatRow(string Name, string DurationText, string Sessions, string LastUsedText);
+public sealed record StatRow(string Name, string DurationText, string LastUsedText);
 
 internal static class SqliteExtensions
 {

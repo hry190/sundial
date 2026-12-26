@@ -25,9 +25,8 @@
                   SelectionMode="Single" RowHeaderWidth="0">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="应用" Binding="{Binding Name}" Width="*" />
-                <DataGridTextColumn Header="时长" Binding="{Binding DurationText}" Width="150" />
-                <DataGridTextColumn Header="会话数" Binding="{Binding Sessions}" Width="90" />
-                <DataGridTextColumn Header="最近使用" Binding="{Binding LastUsedText}" Width="150" />
+                <DataGridTextColumn Header="时长" Binding="{Binding DurationText}" Width="160" />
+                <DataGridTextColumn Header="最近使用" Binding="{Binding LastUsedText}" Width="160" />
             </DataGrid.Columns>
         </DataGrid>
     </DockPanel>
