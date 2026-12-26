@@ -19,20 +19,6 @@ public partial class DashboardWindow : Window
         Loaded += (_, _) => LoadStats();
     }
 
-    private int? SelectedDays => RangeCombo.SelectedIndex switch
-    {
-        0 => 1,
-        1 => 7,
-        2 => 30,
-        _ => null,
-    };
-
-    private void RangeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (GameList is null) return; // XAML 解析期间触发
-        LoadStats();
-    }
-
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (GameList is null) return;
@@ -55,7 +41,7 @@ public partial class DashboardWindow : Window
 
     private void LoadStats()
     {
-        _all = _store.GetStats(SelectedDays);
+        _all = _store.GetStats(null);
         CountText.Text = $"全部 ({_all.Count})";
         LoadCategoryChips();
         ApplyFilter();
