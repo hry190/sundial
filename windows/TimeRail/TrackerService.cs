@@ -181,9 +181,10 @@ internal sealed class TrackerService : IDisposable
         {
             _current = _current.With(activeDelta: 1, title: title);
         }
-        else if (isSelf || IsSkipped(exePath))
+        else if (isSelf || IsSkipped(exePath) || (exePath is null && string.IsNullOrWhiteSpace(title)))
         {
-            // 前台是 TimeRail 自身或系统外壳进程（资源管理器等）：结束当前会话，且不给它们开新会话
+            // 前台是自身/系统组件/完全无法识别的无标题窗口（系统覆盖层噪声）：
+            // 结束当前会话，且不为它们开新会话
             FinalizeCurrent(nowUtc);
         }
         else
