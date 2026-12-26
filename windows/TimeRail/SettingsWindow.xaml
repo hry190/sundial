@@ -121,7 +121,8 @@
 
             <!-- 右侧内容 -->
             <Border Grid.Column="1" Background="#23262E" CornerRadius="4" Padding="20">
-                <StackPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,10,0">
+                    <StackPanel>
                     <!-- 常规 -->
                     <StackPanel x:Name="PageGeneral">
                         <TextBlock Text="常规" Foreground="#1A9FFF" FontWeight="SemiBold" FontSize="15"
@@ -191,7 +192,8 @@
                         <TextBlock Text="获取方式：每个账户各自在 steamcommunity.com/dev/apikey 免费申请 Key（域名随意填）；SteamID64 可在 steamid.io 查询。"
                                    Foreground="#56707F" FontSize="11" Margin="0,14,0,0" TextWrapping="Wrap" />
                     </StackPanel>
-                </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
             </Border>
         </Grid>
     </DockPanel>
