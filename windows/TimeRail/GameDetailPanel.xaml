@@ -4,24 +4,15 @@
              FontFamily="Microsoft YaHei UI, Segoe UI, Helvetica">
     <UserControl.Resources>
         <SolidColorBrush x:Key="PageBrush" Color="#0E141B" />
+        <SolidColorBrush x:Key="BarBrush" Color="#181D25" />
         <SolidColorBrush x:Key="PanelBrush" Color="#23262E" />
         <SolidColorBrush x:Key="LineBrush" Color="#3D4450" />
         <SolidColorBrush x:Key="AccentBrush" Color="#1A9FFF" />
         <SolidColorBrush x:Key="TextBrush" Color="#DCDEDF" />
         <SolidColorBrush x:Key="MutedBrush" Color="#8B929A" />
 
-        <Style x:Key="DarkBox" TargetType="TextBox">
-            <Setter Property="Background" Value="#1A1F29" />
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
-            <Setter Property="CaretBrush" Value="{StaticResource TextBrush}" />
-            <Setter Property="Padding" Value="6,4" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-        </Style>
-
         <!-- Steam 官方绿色按钮：#75b022→#588a1b，悬停 #8ed629→#6aa621 -->
         <Style x:Key="GreenBtn" TargetType="Button">
-            <Setter Property="Height" Value="30" />
             <Setter Property="Foreground" Value="#D2E885" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Cursor" Value="Hand" />
@@ -50,8 +41,10 @@
                                     </Setter.Value>
                                 </Setter>
                             </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="bd" Property="BorderBrush" Value="#4B6D1B" />
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="bd" Property="Background" Value="#3D4450" />
+                                <Setter Property="Foreground" Value="#8B929A" />
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#3D4450" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -59,46 +52,17 @@
             </Setter>
         </Style>
 
-        <!-- Steam 式星标收藏 -->
-        <Style x:Key="StarBtn" TargetType="ToggleButton">
-            <Setter Property="Foreground" Value="#8B929A" />
-            <Setter Property="FontSize" Value="22" />
-            <Setter Property="Width" Value="34" />
-            <Setter Property="Height" Value="34" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ToggleButton">
-                        <Border Background="Transparent" CornerRadius="4">
-                            <TextBlock x:Name="star" Text="☆" Foreground="{TemplateBinding Foreground}"
-                                       FontSize="{TemplateBinding FontSize}"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="star" Property="Foreground" Value="#DCDEDF" />
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="star" Property="Text" Value="★" />
-                                <Setter TargetName="star" Property="Foreground" Value="#F5C518" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- 幽灵按钮（管理菜单等次级操作） -->
-        <Style x:Key="GhostBtn" TargetType="Button">
+        <!-- 操作栏方形图标按钮（按钮版：设置/信息） -->
+        <Style x:Key="BarIconBtn" TargetType="Button">
             <Setter Property="Foreground" Value="#C7D5E0" />
-            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontSize" Value="16" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" CornerRadius="3" Padding="9,5" Background="#1A1F29"
+                        <Border x:Name="bd" Width="38" Height="38" CornerRadius="3" Background="#26303C"
                                 BorderBrush="#3D4450" BorderThickness="1">
-                            <ContentPresenter VerticalAlignment="Center" />
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -111,24 +75,29 @@
             </Setter>
         </Style>
 
-        <Style x:Key="CatToggle" TargetType="ToggleButton">
+        <!-- 操作栏方形图标按钮（切换版：收藏 ♥） -->
+        <Style x:Key="BarIconToggle" TargetType="ToggleButton">
             <Setter Property="Foreground" Value="#C7D5E0" />
-            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontSize" Value="16" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ToggleButton">
-                        <Border x:Name="bd" CornerRadius="12" Padding="10,4" Background="#1A1F29"
+                        <Border x:Name="bd" Width="38" Height="38" CornerRadius="3" Background="#26303C"
                                 BorderBrush="#3D4450" BorderThickness="1">
-                            <ContentPresenter VerticalAlignment="Center" />
+                            <TextBlock x:Name="icon" Text="&#xEB52;" FontFamily="Segoe MDL2 Assets"
+                                       FontSize="{TemplateBinding FontSize}"
+                                       Foreground="{TemplateBinding Foreground}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="bd" Property="BorderBrush" Value="#1A9FFF" />
+                                <Setter TargetName="icon" Property="Foreground" Value="#FFFFFF" />
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="#1A9FFF" />
-                                <Setter Property="Foreground" Value="#FFFFFF" />
+                                <Setter TargetName="icon" Property="Text" Value="&#xEB51;" />
+                                <Setter TargetName="icon" Property="Foreground" Value="#FF5A76" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -186,68 +155,81 @@
 
         <!-- 详情主体 -->
         <DockPanel x:Name="ContentRoot" Visibility="Collapsed">
-            <!-- Steam 式 Hero 头图：封面铺底 + 渐隐 + 左下角横幅封面与名称 -->
-            <Grid DockPanel.Dock="Top" Height="230" ClipToBounds="True">
-                <Image x:Name="HeroImage" Stretch="UniformToFill" Opacity="0.55" />
-                <Rectangle>
+            <!-- Steam 式 Hero：封面通栏铺满，标志（图标+名称）叠在左侧居中 -->
+            <Grid DockPanel.Dock="Top" Height="330" ClipToBounds="True" Background="#141A22">
+                <Image x:Name="HeroImage" Stretch="UniformToFill" />
+                <Rectangle VerticalAlignment="Bottom" Height="120">
                     <Rectangle.Fill>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                            <GradientStop Color="#33121218" Offset="0" />
-                            <GradientStop Color="#AA0E141B" Offset="0.72" />
+                            <GradientStop Color="#000E141B" Offset="0" />
+                            <GradientStop Color="#AA0E141B" Offset="0.7" />
                             <GradientStop Color="#FF0E141B" Offset="1" />
                         </LinearGradientBrush>
                     </Rectangle.Fill>
                 </Rectangle>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
-                            Margin="0,12,14,0">
-                    <ToggleButton x:Name="FavStar" Style="{StaticResource StarBtn}" Click="FavStar_Click"
-                                  ToolTip="收藏（侧栏可按“★ 收藏”筛选）" />
-                    <Button x:Name="GearButton" Content="⚙ 设置" Style="{StaticResource GhostBtn}"
-                            Margin="8,0,0,0" Click="Gear_Click"
-                            ToolTip="本应用的设置：更换封面、收藏、打开安装目录" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                            Margin="0,0,24,18">
-                    <!-- Steam 式绿色“开始”按钮：启动该程序 -->
-                    <Button x:Name="StartButton" Content="开始" Style="{StaticResource GreenBtn}"
-                            Width="150" Height="38" FontSize="16" Click="Start_Click"
-                            ToolTip="启动该程序" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="24,0,24,14">
-                    <Border Width="192" Height="72" CornerRadius="4" Background="{StaticResource LineBrush}"
-                            ClipToBounds="True">
-                        <Grid>
-                            <TextBlock x:Name="CapsulePlaceholder" Foreground="{StaticResource MutedBrush}"
-                                       FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                       TextAlignment="Center" TextWrapping="Wrap" Margin="10" />
-                            <Image x:Name="CapsuleImage" Stretch="UniformToFill" />
-                        </Grid>
-                    </Border>
-                    <StackPanel Margin="18,0,0,2" VerticalAlignment="Bottom">
-                        <TextBlock x:Name="NameText" FontSize="30" FontWeight="Bold" Foreground="White"
-                                   TextTrimming="CharacterEllipsis" MaxWidth="560" />
-                        <TextBlock x:Name="MetaText" Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0" />
-                    </StackPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="40,24,0,24">
+                    <Image x:Name="LogoIcon" Width="46" Height="46" />
+                    <TextBlock x:Name="NameText" FontSize="34" FontWeight="Bold" Foreground="White"
+                               TextTrimming="CharacterEllipsis" MaxWidth="520" Margin="18,0,0,0"
+                               VerticalAlignment="Center">
+                        <TextBlock.Effect>
+                            <DropShadowEffect BlurRadius="10" ShadowDepth="1" Opacity="0.85" />
+                        </TextBlock.Effect>
+                    </TextBlock>
                 </StackPanel>
             </Grid>
 
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel Margin="24,6,24,24">
-                    <!-- 时长统计 -->
-                    <StackPanel Orientation="Horizontal" Margin="0,2,0,18">
-                        <StackPanel Margin="0,0,44,0">
-                            <TextBlock Text="总时长" Foreground="{StaticResource MutedBrush}" FontSize="12" />
-                            <TextBlock x:Name="TotalText" Foreground="White" FontSize="24" FontWeight="SemiBold"
-                                       Margin="0,2,0,0" />
+            <!-- Steam 式操作栏：开始按钮 + 最后运行日期 + 总时长 + 右侧图标按钮组 -->
+            <Border DockPanel.Dock="Top" Background="{StaticResource BarBrush}">
+                <Grid Height="76" Margin="24,0,16,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="StartButton" Style="{StaticResource GreenBtn}"
+                                MinWidth="170" Height="40" FontSize="16" Click="Start_Click"
+                                ToolTip="启动该程序">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                           VerticalAlignment="Center" Margin="0,1,9,0" />
+                                <TextBlock Text="开始" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <StackPanel Margin="36,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="最后运行日期" Foreground="{StaticResource MutedBrush}" FontSize="12" />
+                            <TextBlock x:Name="LastRunText" Foreground="White" FontSize="15" Margin="0,3,0,0" />
                         </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="36,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="&#xE823;" FontFamily="Segoe MDL2 Assets" FontSize="22"
+                                       Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" />
+                            <StackPanel Margin="10,0,0,0">
+                                <TextBlock Text="总时长" Foreground="{StaticResource MutedBrush}" FontSize="12" />
+                                <TextBlock x:Name="TotalBarText" Foreground="White" FontSize="15" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <ToggleButton x:Name="FavStar" Style="{StaticResource BarIconToggle}"
+                                      Click="FavStar_Click" ToolTip="收藏（侧栏可按“★ 收藏”筛选）" />
+                        <Button x:Name="GearButton" Content="&#xE713;" FontFamily="Segoe MDL2 Assets"
+                                Style="{StaticResource BarIconBtn}" Margin="10,0,0,0" Click="Gear_Click"
+                                ToolTip="设置：编辑分类、重命名、更换封面、打开安装目录" />
+                        <Button x:Name="InfoButton" Content="&#xE946;" FontFamily="Segoe MDL2 Assets"
+                                Style="{StaticResource BarIconBtn}" Margin="10,0,0,0" Click="Info_Click"
+                                ToolTip="应用信息" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="24,14,24,24">
+                    <!-- 今天 / 过去两周 -->
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
                         <StackPanel Margin="0,0,44,0">
                             <TextBlock Text="今天" Foreground="{StaticResource MutedBrush}" FontSize="12" />
-                            <TextBlock x:Name="TodayText" Foreground="White" FontSize="24" FontWeight="SemiBold"
+                            <TextBlock x:Name="TodayText" Foreground="White" FontSize="20" FontWeight="SemiBold"
                                        Margin="0,2,0,0" />
                         </StackPanel>
                         <StackPanel>
                             <TextBlock Text="过去两周" Foreground="{StaticResource MutedBrush}" FontSize="12" />
-                            <TextBlock x:Name="TwoWeekText" Foreground="White" FontSize="24" FontWeight="SemiBold"
+                            <TextBlock x:Name="TwoWeekText" Foreground="White" FontSize="20" FontWeight="SemiBold"
                                        Margin="0,2,0,0" />
                         </StackPanel>
                     </StackPanel>

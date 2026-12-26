@@ -65,23 +65,14 @@ public partial class GameDetailPanel : UserControl
         _exePath = info?.ExePath;
         _hasCover = !string.IsNullOrEmpty(info?.CoverPath);
 
-        // 封面：Hero 铺底 + 横幅；无图时只显示占位横幅
+        // 封面：Hero 通栏铺底；无图时显示深色底 + 标志文字
         var cover = SessionStore.LoadCover(info?.CoverPath);
         HeroImage.Source = cover;
-        CapsuleImage.Source = cover;
-        if (cover is null)
-        {
-            HeroImage.Visibility = Visibility.Collapsed;
-            CapsuleImage.Visibility = Visibility.Collapsed;
-            CapsulePlaceholder.Visibility = Visibility.Visible;
-            CapsulePlaceholder.Text = name.Length > 20 ? name[..20] + "…" : name;
-        }
-        else
-        {
-            HeroImage.Visibility = Visibility.Visible;
-            CapsuleImage.Visibility = Visibility.Visible;
-            CapsulePlaceholder.Visibility = Visibility.Collapsed;
-        }
+        HeroImage.Visibility = cover is null ? Visibility.Collapsed : Visibility.Visible;
+
+        var appIcon = SessionStore.LoadFileIcon(_exePath);
+        LogoIcon.Source = appIcon;
+        LogoIcon.Visibility = appIcon is null ? Visibility.Collapsed : Visibility.Visible;
 
         // 时长统计：总 / 今天 / 过去两周
         double total = 0, today = 0, twoWeeks = 0;
@@ -96,7 +87,7 @@ public partial class GameDetailPanel : UserControl
             if (s.StartUtc >= cutoff) twoWeeks += s.ActiveSeconds;
         }
 
-        TotalText.Text = SessionStore.FormatDuration(total);
+        TotalBarText.Text = SessionStore.FormatDuration(total);
         TodayText.Text = SessionStore.FormatDuration(today);
         TwoWeekText.Text = SessionStore.FormatDuration(twoWeeks);
 
@@ -105,7 +96,7 @@ public partial class GameDetailPanel : UserControl
         var lastText = lastLocal is null
             ? "从未"
             : lastLocal.Value.Date == todayDate ? "今天" : lastLocal.Value.ToString("yyyy-MM-dd");
-        MetaText.Text = $"最后运行日期：{lastText}　·　总时长：{SessionStore.FormatDuration(total)}";
+        LastRunText.Text = lastText;
 
         DailyGrid.ItemsSource = _store.GetDailyPlay(_appKey, 60);
         UpdateStartButton();
@@ -282,5 +273,22 @@ public partial class GameDetailPanel : UserControl
         {
             // 封面更新失败（文件被占用等）：静默忽略
         }
+    }
+
+    private void Info_Click(object sender, RoutedEventArgs e)
+    {
+        if (_store is null || _appKey is null) return;
+        var info = _store.GetAppInfo(_appKey);
+        var sessions = _store.GetAppSessions(_appKey);
+        var first = sessions.Count > 0
+            ? sessions.Min(s => s.StartUtc).ToLocalTime().ToString("yyyy-MM-dd")
+            : "-";
+        var total = sessions.Sum(s => s.ActiveSeconds);
+        MessageBox.Show(Window.GetWindow(this)!,
+            $"名称：{info?.Name ?? _appKey}\n" +
+            $"程序：{(string.IsNullOrEmpty(_exePath) ? "未知" : _exePath)}\n" +
+            $"首次记录：{first}\n" +
+            $"总时长：{SessionStore.FormatDuration(total)}",
+            "应用信息", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 }
