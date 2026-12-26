@@ -22,6 +22,26 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // 全局兜底：界面线程未处理异常不再直接闪退，写入 crash.log 并提示
+        DispatcherUnhandledException += (_, args) =>
+        {
+            try
+            {
+                var logDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TimeRail");
+                Directory.CreateDirectory(logDir);
+                File.AppendAllText(Path.Combine(logDir, "crash.log"),
+                    $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {args.Exception}\n\n");
+            }
+            catch
+            {
+                // 日志写不进去也不能再崩
+            }
+            MessageBox.Show("出现了一个错误，已记录到 crash.log，程序会继续运行。\n" + args.Exception.Message,
+                "时轨 TimeRail", MessageBoxButton.OK, MessageBoxImage.Warning);
+            args.Handled = true;
+        };
+
         bool firstInstance;
         try
         {

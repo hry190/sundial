@@ -55,7 +55,9 @@ public partial class SettingsWindow : Window
 
     private void Nav_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (NavList is null) return;
+        // XAML 解析期间（第一个导航项 IsSelected=True 时）事件就会触发，此时右侧页面控件尚未创建
+        if (NavList is null || PageGeneral is null || PageTiming is null || PageData is null || PageSteam is null)
+            return;
         var index = NavList.SelectedIndex;
         PageGeneral.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
         PageTiming.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
